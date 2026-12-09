@@ -163,6 +163,47 @@ describe("Three-Agent Orchestrator & Revision Loop", () => {
 
     expect(plan.deterministicChecks.passed).toBe(false);
     expect(plan.audit.verdict).toBe("REJECTED");
+    expect(plan.audit.issues.length).toBeGreaterThan(0);
+    expect(plan.audit.correctionRequests.length).toBeGreaterThan(0);
+    expect(plan.audit.verificationReport.summary).toContain("OVERRIDDEN to REJECTED");
     expect(plan.verificationStatus).toBe("unverified");
+  });
+
+  it("detects 0-minute turnaround gaps even when Workhorse schedule activities arrive out of chronological order", async () => {
+    const plan = await orchestrateEventPlan({
+      rawInput: {
+        eventType: "conference",
+        eventDate: "2026-07-01",
+        totalBudget: 15000,
+        guestCount: 150,
+        currency: "USD",
+      },
+      referenceDate: REF_DATE,
+      forceDeterministic: true,
+      runners: {
+        workhorse: async (opts) => {
+          const { runWorkhorseAgent } = await import("@/agents/workhorse");
+          const res = await runWorkhorseAgent(opts);
+          // Reverse schedule order on Cycle 1 to simulate out-of-order LLM array
+          if (opts.corrections?.length === 0) {
+            return {
+              ...res,
+              output: {
+                ...res.output,
+                schedule: [...res.output.schedule].reverse(),
+              },
+            };
+          }
+          return res;
+        },
+      },
+    });
+
+    expect(plan.cycles[0].audit.verdict).toBe("REJECTED");
+    expect(
+      plan.cycles[0].audit.issues.some((i) => i.id.includes("TURNOVER"))
+    ).toBe(true);
+    expect(plan.cycles[1].audit.verdict).toBe("APPROVED");
+    expect(plan.verificationStatus).toBe("verified");
   });
 });

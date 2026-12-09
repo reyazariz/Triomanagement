@@ -244,6 +244,7 @@ export interface DeterministicCheckResult {
     allocatedCents: number;
     remainingCents: number;
     estimatedCents: number;
+    estimatedRemainingCents: number;
     costPerGuestCents: number;
   };
   scheduleConflicts: {

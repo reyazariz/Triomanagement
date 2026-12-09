@@ -14,11 +14,14 @@ import {
   EventInput,
   RevisionCycleRecord,
   ScheduleActivity,
-  StreamEvent,
   VerifiedEventPlan,
 } from "./schemas";
 import { toCents, calculateCostPerGuestCents } from "./currency";
-import { detectScheduleConflicts, timeToMinutes } from "./validation";
+import { readNdjsonPlanStream } from "./ndjsonStream";
+import {
+  runDeterministicValidation,
+  timeToMinutes,
+} from "./validation";
 
 export type AgentKey = "mastermind" | "workhorse" | "devils-advocate";
 
@@ -231,23 +234,9 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
           throw new Error(errJson.error || `Request failed with status ${response.status}.`);
         }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let completedPlan: VerifiedEventPlan | null = null;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            const event = JSON.parse(trimmed) as StreamEvent;
-
+        const completedPlan = await readNdjsonPlanStream(response.body, {
+          signal: controller.signal,
+          onEvent: (event) => {
             if (event.type === "agent_update") {
               setLiveLogs((prev) => [...prev, event.entry]);
               setProgressPercent(event.progressPercent);
@@ -256,7 +245,6 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
             } else if (event.type === "cycle_complete") {
               setLiveCycles((prev) => [...prev, event.cycle]);
             } else if (event.type === "plan_complete") {
-              completedPlan = event.plan;
               setPlan(event.plan);
               setProgressPercent(100);
               setCurrentStepLabel(
@@ -264,29 +252,42 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
                   ? "Verified & approved by Devil's Advocate"
                   : "Completed with verification notices"
               );
-            } else if (event.type === "error") {
-              throw new Error(event.message);
             }
-          }
-        }
+          },
+        });
 
-        if (completedPlan) {
-          pushToast({
-            type: completedPlan.verificationStatus === "verified" ? "success" : "warning",
-            title:
-              completedPlan.verificationStatus === "verified"
-                ? "Event plan verified"
-                : "Plan completed with audit warnings",
-            description: `Completed in ${completedPlan.cyclesRun} cycle(s) via ${completedPlan.executionMode}.`,
-          });
-        }
+        pushToast({
+          type: completedPlan.verificationStatus === "verified" ? "success" : "warning",
+          title:
+            completedPlan.verificationStatus === "verified"
+              ? "Event plan verified"
+              : "Plan completed with audit warnings",
+          description: `Completed in ${completedPlan.cyclesRun} cycle(s) via ${completedPlan.executionMode}.`,
+        });
         return completedPlan;
       } catch (err) {
         if ((err as Error)?.name === "AbortError") {
+          setCurrentStepLabel("Planning request cancelled");
+          setAgentStates(INITIAL_AGENT_STATES);
           return null;
         }
         const msg = err instanceof Error ? err.message : "Failed to generate event plan.";
         setExecutionError(msg);
+        setCurrentStepLabel("Execution interrupted or failed");
+        setAgentStates((prev) => ({
+          mastermind:
+            prev.mastermind.status === "working"
+              ? { status: "idle", currentTask: "Execution interrupted", progress: 0 }
+              : prev.mastermind,
+          workhorse:
+            prev.workhorse.status === "working"
+              ? { status: "idle", currentTask: "Execution interrupted", progress: 0 }
+              : prev.workhorse,
+          "devils-advocate":
+            prev["devils-advocate"].status === "working"
+              ? { status: "rejected", currentTask: "Verification aborted", progress: 0 }
+              : prev["devils-advocate"],
+        }));
         pushToast({ type: "error", title: "Planning failed", description: msg });
         return null;
       } finally {
@@ -322,13 +323,16 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
         const totalAllocated = updatedBreakdown.reduce((s, b) => s + b.allocatedCents, 0);
         const totalEstimated = updatedBreakdown.reduce((s, b) => s + b.estimatedCents, 0);
-        const overBudget = totalAllocated > availableCents;
+        const allocatedOver = totalAllocated > availableCents;
+        const estimatedOver = totalEstimated > availableCents;
 
-        if (overBudget) {
+        if (allocatedOver || estimatedOver) {
           pushToast({
             type: "warning",
             title: "Budget ceiling exceeded",
-            description: "Allocated total exceeds your configured event budget.",
+            description: allocatedOver
+              ? "Allocated total exceeds your configured event budget."
+              : "Estimated expenses exceed your configured event budget.",
           });
         }
 
@@ -336,26 +340,27 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
           totalAllocated,
           prev.input.guestCount
         );
+        const nextWorkhorse = {
+          ...prev.workhorse,
+          budgetBreakdown: updatedBreakdown,
+          costPerGuestCents: nextCostPerGuest,
+        };
+        const nextChecks = runDeterministicValidation(
+          prev.input,
+          prev.mastermind,
+          nextWorkhorse
+        );
+        const nextStatus: VerifiedEventPlan["verificationStatus"] = !nextChecks.passed
+          ? "unverified"
+          : prev.audit.verdict === "APPROVED"
+          ? "verified"
+          : "conditional-warning";
 
         return {
           ...prev,
-          verificationStatus: overBudget ? "unverified" : prev.verificationStatus,
-          workhorse: {
-            ...prev.workhorse,
-            budgetBreakdown: updatedBreakdown,
-            costPerGuestCents: nextCostPerGuest,
-          },
-          deterministicChecks: {
-            ...prev.deterministicChecks,
-            passed: !overBudget && prev.deterministicChecks.scheduleConflicts.length === 0,
-            budgetSummary: {
-              ...prev.deterministicChecks.budgetSummary,
-              allocatedCents: totalAllocated,
-              estimatedCents: totalEstimated,
-              remainingCents: availableCents - totalAllocated,
-              costPerGuestCents: nextCostPerGuest,
-            },
-          },
+          verificationStatus: nextStatus,
+          workhorse: nextWorkhorse,
+          deterministicChecks: nextChecks,
         };
       });
     },
@@ -445,25 +450,35 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
           return updated;
         });
 
-        const { conflicts } = detectScheduleConflicts(nextSchedule);
-        if (conflicts.length > 0) {
+        const nextWorkhorse = {
+          ...prev.workhorse,
+          schedule: nextSchedule,
+        };
+        const nextChecks = runDeterministicValidation(
+          prev.input,
+          prev.mastermind,
+          nextWorkhorse
+        );
+
+        if (nextChecks.scheduleConflicts.length > 0) {
           pushToast({
             type: "warning",
             title: "Schedule conflict detected",
-            description: `${conflicts[0].activityA} overlaps ${conflicts[0].activityB} (${conflicts[0].overlapWindow}).`,
+            description: `${nextChecks.scheduleConflicts[0].activityA} overlaps ${nextChecks.scheduleConflicts[0].activityB} (${nextChecks.scheduleConflicts[0].overlapWindow}).`,
           });
         }
 
+        const nextStatus: VerifiedEventPlan["verificationStatus"] = !nextChecks.passed
+          ? "unverified"
+          : prev.audit.verdict === "APPROVED"
+          ? "verified"
+          : "conditional-warning";
+
         return {
           ...prev,
-          workhorse: {
-            ...prev.workhorse,
-            schedule: nextSchedule,
-          },
-          deterministicChecks: {
-            ...prev.deterministicChecks,
-            scheduleConflicts: conflicts,
-          },
+          verificationStatus: nextStatus,
+          workhorse: nextWorkhorse,
+          deterministicChecks: nextChecks,
         };
       });
     },

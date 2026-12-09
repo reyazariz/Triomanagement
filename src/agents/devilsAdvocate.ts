@@ -94,12 +94,15 @@ function runDevilsAdvocateDeterministic(
   }
 
   // 3. Check schedule transition buffers on Cycle 1 for events with >= 50 guests
-  // Ensures real multi-cycle refinement when consecutive schedule blocks have zero turnaround gap
+  // Sort chronologically by startTime before checking adjacent transition gaps
+  const chronologicalSchedule = [...workhorse.schedule].sort(
+    (a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime)
+  );
   let zeroGapPairs = 0;
-  for (let i = 1; i < workhorse.schedule.length; i += 1) {
-    const prevEnd = timeToMinutes(workhorse.schedule[i - 1].endTime);
-    const currStart = timeToMinutes(workhorse.schedule[i].startTime);
-    if (currStart - prevEnd === 0) {
+  for (let i = 1; i < chronologicalSchedule.length; i += 1) {
+    const prevEnd = timeToMinutes(chronologicalSchedule[i - 1].endTime);
+    const currStart = timeToMinutes(chronologicalSchedule[i].startTime);
+    if (prevEnd >= 0 && currStart >= 0 && currStart - prevEnd === 0) {
       zeroGapPairs += 1;
     }
   }
@@ -179,7 +182,9 @@ function runDevilsAdvocateDeterministic(
     correctionRequests,
     risks,
     verificationReport: {
-      budgetCompliant: deterministicChecks.checks.find((c) => c.id === "budget-limit")?.passed ?? false,
+      budgetCompliant:
+        (deterministicChecks.checks.find((c) => c.id === "budget-limit")?.passed ?? false) &&
+        (deterministicChecks.checks.find((c) => c.id === "estimated-budget-limit")?.passed ?? true),
       scheduleConflictFree:
         deterministicChecks.checks.find((c) => c.id === "schedule-conflicts")?.passed ?? false,
       dependenciesValid:
@@ -208,6 +213,7 @@ export async function runDevilsAdvocateAgent(options: {
   deterministicChecks: DeterministicCheckResult;
   cycleNumber: number;
   forceDeterministic?: boolean;
+  signal?: AbortSignal;
 }): Promise<DevilsAdvocateRunResult> {
   const {
     input,
@@ -217,6 +223,7 @@ export async function runDevilsAdvocateAgent(options: {
     deterministicChecks,
     cycleNumber,
     forceDeterministic = false,
+    signal,
   } = options;
 
   if (!forceDeterministic && isGeminiConfigured()) {
@@ -233,6 +240,7 @@ export async function runDevilsAdvocateAgent(options: {
       userPrompt,
       schema: DevilsAdvocateOutputSchema,
       temperature: 0.2,
+      signal,
     });
 
     if (geminiResult.ok) {
@@ -262,6 +270,12 @@ export async function runDevilsAdvocateAgent(options: {
         output,
         source: "gemini",
       };
+    }
+
+    if (geminiResult.aborted) {
+      const abortErr = new Error(geminiResult.reason);
+      abortErr.name = "AbortError";
+      throw abortErr;
     }
 
     return {

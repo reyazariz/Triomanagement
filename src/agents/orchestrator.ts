@@ -31,6 +31,7 @@ export interface OrchestratorOptions {
   rawInput: unknown;
   referenceDate?: Date;
   forceDeterministic?: boolean;
+  signal?: AbortSignal;
   onEvent?: (event: StreamEvent) => void;
   runners?: Partial<AgentRunners>;
 }
@@ -108,6 +109,12 @@ export async function orchestrateEventPlan(
   let latestWorkhorse: WorkhorseOutput | null = null;
 
   for (let cycle = 1; cycle <= MAX_REVISION_CYCLES; cycle += 1) {
+    if (options.signal?.aborted) {
+      const abortErr = new Error("Planning request was cancelled by the client.");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+
     const mastermindCorrections = pendingCorrections.filter(
       (c) => c.targetAgent === "mastermind"
     );
@@ -145,12 +152,15 @@ export async function orchestrateEventPlan(
         daysUntilEvent,
         corrections: mastermindCorrections,
         forceDeterministic: options.forceDeterministic,
+        signal: options.signal,
       });
 
       latestMastermind = mRes.output;
       mastermindResultSource = mRes.source;
       usedSources.add(mRes.source);
-      if (mRes.fallbackReason) fallbackReasons.add(mRes.fallbackReason);
+      if (mRes.fallbackReason) {
+        fallbackReasons.add(`Mastermind (Cycle ${cycle}): ${mRes.fallbackReason}`);
+      }
 
       agentStates.mastermind = {
         status: "completed",
@@ -201,12 +211,15 @@ export async function orchestrateEventPlan(
         todayIso,
         corrections: workhorseCorrections,
         forceDeterministic: options.forceDeterministic,
+        signal: options.signal,
       });
 
       latestWorkhorse = wRes.output;
       workhorseResultSource = wRes.source;
       usedSources.add(wRes.source);
-      if (wRes.fallbackReason) fallbackReasons.add(wRes.fallbackReason);
+      if (wRes.fallbackReason) {
+        fallbackReasons.add(`Workhorse (Cycle ${cycle}): ${wRes.fallbackReason}`);
+      }
 
       agentStates.workhorse = {
         status: "completed",
@@ -272,15 +285,61 @@ export async function orchestrateEventPlan(
       deterministicChecks,
       cycleNumber: cycle,
       forceDeterministic: options.forceDeterministic,
+      signal: options.signal,
     });
 
     usedSources.add(daRes.source);
-    if (daRes.fallbackReason) fallbackReasons.add(daRes.fallbackReason);
+    if (daRes.fallbackReason) {
+      fallbackReasons.add(`Devil's Advocate (Cycle ${cycle}): ${daRes.fallbackReason}`);
+    }
 
-    const audit = daRes.output;
+    let audit = daRes.output;
     // Hard invariant 8: An unverified plan must never be labelled approved
     if (!deterministicChecks.passed && audit.verdict === "APPROVED") {
-      audit.verdict = "REJECTED";
+      const deterministicIssues = deterministicChecks.errors.map((err, idx) => ({
+        id: `GATE-${cycle}-${idx + 1}`,
+        severity: "critical" as const,
+        category: err.toLowerCase().includes("budget")
+          ? ("budget" as const)
+          : err.toLowerCase().includes("depend")
+          ? ("dependency" as const)
+          : ("schedule" as const),
+        description: err,
+        affectedAgent: err.toLowerCase().includes("depend")
+          ? ("mastermind" as const)
+          : ("workhorse" as const),
+        recommendation: `Resolve deterministic validation failure: ${err}`,
+      }));
+
+      const deterministicCorrections = deterministicIssues.map((iss) => ({
+        targetAgent: iss.affectedAgent,
+        issueId: iss.id,
+        instruction: iss.recommendation,
+      }));
+
+      audit = {
+        ...audit,
+        verdict: "REJECTED",
+        overallRiskScore: Math.max(audit.overallRiskScore, 70),
+        issues: [...deterministicIssues, ...audit.issues],
+        correctionRequests: [
+          ...deterministicCorrections,
+          ...audit.correctionRequests,
+        ],
+        verificationReport: {
+          ...audit.verificationReport,
+          budgetCompliant:
+            (deterministicChecks.checks.find((c) => c.id === "budget-limit")?.passed ?? false) &&
+            (deterministicChecks.checks.find((c) => c.id === "estimated-budget-limit")?.passed ?? false),
+          scheduleConflictFree:
+            deterministicChecks.checks.find((c) => c.id === "schedule-conflicts")?.passed ?? false,
+          dependenciesValid:
+            deterministicChecks.checks.find((c) => c.id === "task-dependencies")?.passed ?? false,
+          checklistComplete:
+            deterministicChecks.checks.find((c) => c.id === "checklist-quality")?.passed ?? false,
+          summary: `Cycle ${cycle} OVERRIDDEN to REJECTED by deterministic validation gate (${deterministicChecks.errors.length} violation(s)).`,
+        },
+      };
     }
 
     const cycleRecord: RevisionCycleRecord = {

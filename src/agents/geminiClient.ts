@@ -1,12 +1,23 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { sanitizeErrorMessage } from "@/lib/security";
 
 const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-const REQUEST_TIMEOUT_MS = 22_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 22_000;
 
 export type GeminiCallResult<T> =
   | { ok: true; data: T; model: string }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; timedOut?: boolean; aborted?: boolean };
+
+export type GeminiGenerateFn = (params: {
+  apiKey: string;
+  model: string;
+  userPrompt: string;
+  systemPrompt: string;
+  temperature: number;
+  abortSignal: AbortSignal;
+  timeoutMs: number;
+}) => Promise<{ text?: string }>;
 
 /** Checks whether a server-side Gemini API key is configured. */
 export function isGeminiConfigured(): boolean {
@@ -29,15 +40,42 @@ function extractJsonPayload(rawText: string): string {
   return trimmed;
 }
 
+const defaultGenerateContent: GeminiGenerateFn = async ({
+  apiKey,
+  model,
+  userPrompt,
+  systemPrompt,
+  temperature,
+  abortSignal,
+  timeoutMs,
+}) => {
+  const ai = new GoogleGenAI({ apiKey });
+  return ai.models.generateContent({
+    model,
+    contents: userPrompt,
+    config: {
+      systemInstruction: systemPrompt,
+      temperature,
+      responseMimeType: "application/json",
+      abortSignal,
+      httpOptions: { timeout: timeoutMs },
+    },
+  });
+};
+
 /**
- * Calls the Gemini API strictly on the server with timeout protection
- * and strict Zod validation. Never leaks API keys or stack traces.
+ * Calls the Gemini API strictly on the server with genuine AbortController
+ * transport cancellation, bounded timeout, and strict Zod validation.
+ * Never leaks API keys or stack traces.
  */
 export async function callGeminiStructured<Schema extends z.ZodTypeAny>(options: {
   systemPrompt: string;
   userPrompt: string;
   schema: Schema;
   temperature?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  generateFn?: GeminiGenerateFn;
 }): Promise<GeminiCallResult<z.output<Schema>>> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -47,28 +85,72 @@ export async function callGeminiStructured<Schema extends z.ZodTypeAny>(options:
     };
   }
 
+  if (options.signal?.aborted) {
+    return {
+      ok: false,
+      reason: "Planning request was cancelled by the client.",
+      aborted: true,
+    };
+  }
+
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let timedOut = false;
+  let abortedByCaller = false;
+
+  const onCallerAbort = () => {
+    abortedByCaller = true;
+    controller.abort(new Error("Caller aborted request."));
+  };
+
+  if (options.signal) {
+    options.signal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error(`Gemini request timed out after ${timeoutMs}ms.`));
+  }, timeoutMs);
+
+  const generateFn = options.generateFn ?? defaultGenerateContent;
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const responsePromise = ai.models.generateContent({
+    const responsePromise = generateFn({
+      apiKey,
       model: DEFAULT_MODEL,
-      contents: options.userPrompt,
-      config: {
-        systemInstruction: options.systemPrompt,
-        temperature: options.temperature ?? 0.3,
-        responseMimeType: "application/json",
-      },
+      userPrompt: options.userPrompt,
+      systemPrompt: options.systemPrompt,
+      temperature: options.temperature ?? 0.3,
+      abortSignal: controller.signal,
+      timeoutMs,
     });
 
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener("abort", () => {
-        reject(new Error("Gemini request timed out."));
-      });
+    // Attach catch handler so a late rejection after abort/timeout never becomes unhandled
+    responsePromise.catch(() => {});
+
+    const abortPromise = new Promise<never>((_, reject) => {
+      if (controller.signal.aborted) {
+        reject(
+          controller.signal.reason instanceof Error
+            ? controller.signal.reason
+            : new Error("Gemini request aborted.")
+        );
+        return;
+      }
+      controller.signal.addEventListener(
+        "abort",
+        () => {
+          reject(
+            controller.signal.reason instanceof Error
+              ? controller.signal.reason
+              : new Error("Gemini request aborted.")
+          );
+        },
+        { once: true }
+      );
     });
 
-    const response = await Promise.race([responsePromise, timeoutPromise]);
+    const response = await Promise.race([responsePromise, abortPromise]);
     const text = response.text;
 
     if (!text || text.trim().length === 0) {
@@ -89,12 +171,28 @@ export async function callGeminiStructured<Schema extends z.ZodTypeAny>(options:
 
     return { ok: true, data: validated.data, model: DEFAULT_MODEL };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Unexpected Gemini service error.";
-    // Sanitize so credentials or internal stack traces never bubble up
-    const safeMessage = message.replace(/AIza[0-9A-Za-z-_]{20,}/g, "[REDACTED]");
-    return { ok: false, reason: safeMessage };
+    if (abortedByCaller) {
+      return {
+        ok: false,
+        reason: "Planning request was cancelled by the client.",
+        aborted: true,
+      };
+    }
+    if (timedOut) {
+      return {
+        ok: false,
+        reason: `Gemini request timed out after ${timeoutMs}ms.`,
+        timedOut: true,
+      };
+    }
+    return {
+      ok: false,
+      reason: sanitizeErrorMessage(err, "Unexpected Gemini service error."),
+    };
   } finally {
     clearTimeout(timeout);
+    if (options.signal) {
+      options.signal.removeEventListener("abort", onCallerAbort);
+    }
   }
 }

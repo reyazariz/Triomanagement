@@ -148,19 +148,50 @@ export function detectScheduleConflicts(schedule: ScheduleActivity[]): {
   return { conflicts, invalidDurations };
 }
 
+/** Validates calendar correctness of YYYY-MM-DD without constraining to future-only. */
+function isValidCalendarDate(dateStr: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return (
+    parsed.getUTCFullYear() === year &&
+    parsed.getUTCMonth() === month - 1 &&
+    parsed.getUTCDate() === day
+  );
+}
+
 /**
  * Validates task dependency graphs:
+ * - No duplicate task IDs
  * - No unknown dependency IDs
  * - No self-dependencies or cycles (DFS)
  * - Dependent checklist items do not have due dates earlier than their prerequisites
+ * - Checklist due dates are valid calendar dates and not after eventDate
  */
 export function validateTaskDependencies(
   mastermind: MastermindOutput,
-  workhorse: WorkhorseOutput
+  workhorse: WorkhorseOutput,
+  eventDate?: string
 ): string[] {
   const errors: string[] = [];
-  const taskMap = new Map(mastermind.tasks.map((t) => [t.id, t]));
-  const checklistByTaskId = new Map(workhorse.checklist.map((c) => [c.taskId, c]));
+  const taskMap = new Map<string, MastermindOutput["tasks"][number]>();
+  for (const task of mastermind.tasks) {
+    if (taskMap.has(task.id)) {
+      errors.push(`Duplicate task ID "${task.id}" found in Mastermind plan.`);
+    } else {
+      taskMap.set(task.id, task);
+    }
+  }
+
+  const checklistByTaskId = new Map<string, WorkhorseOutput["checklist"][number]>();
+  for (const item of workhorse.checklist) {
+    if (!checklistByTaskId.has(item.taskId)) {
+      checklistByTaskId.set(item.taskId, item);
+    }
+  }
 
   // 1. Check unknown IDs & self-dependencies
   for (const task of mastermind.tasks) {
@@ -201,8 +232,17 @@ export function validateTaskDependencies(
     }
   }
 
-  // 3. Checklist due date chronological respect
+  // 3. Checklist due date validity, eventDate ceiling, and chronological prerequisite respect
   for (const item of workhorse.checklist) {
+    if (!isValidCalendarDate(item.dueDate)) {
+      errors.push(`Checklist item "${item.title}" has invalid due date "${item.dueDate}".`);
+      continue;
+    }
+    if (eventDate && item.dueDate > eventDate) {
+      errors.push(
+        `Checklist item "${item.title}" due date (${item.dueDate}) is after event date (${eventDate}).`
+      );
+    }
     for (const depId of item.dependencies) {
       const prereq = checklistByTaskId.get(depId);
       if (prereq && prereq.dueDate > item.dueDate) {
@@ -217,7 +257,7 @@ export function validateTaskDependencies(
 }
 
 /**
- * Runs all 9 mandatory deterministic validation checks independently of AI agents.
+ * Runs all mandatory deterministic validation checks independently of AI agents.
  */
 export function runDeterministicValidation(
   input: EventInput,
@@ -229,6 +269,9 @@ export function runDeterministicValidation(
   const warnings: string[] = [];
 
   const availableCents = toCents(input.totalBudget);
+  const hasNegativeBudget = workhorse.budgetBreakdown.some(
+    (item) => item.allocatedCents < 0 || item.estimatedCents < 0
+  );
   const allocatedCents = workhorse.budgetBreakdown.reduce(
     (sum, item) => sum + Math.round(item.allocatedCents),
     0
@@ -238,17 +281,36 @@ export function runDeterministicValidation(
     0
   );
   const remainingCents = availableCents - allocatedCents;
+  const estimatedRemainingCents = availableCents - estimatedCents;
 
-  // Check 1: Budget compliance
-  const budgetCompliant = allocatedCents <= availableCents && allocatedCents > 0;
+  // Check 1: Allocated and Estimated Budget compliance
+  if (hasNegativeBudget) {
+    errors.push("Budget categories cannot contain negative allocated or estimated amounts.");
+  }
+
+  const allocatedBudgetCompliant =
+    !hasNegativeBudget && allocatedCents <= availableCents && allocatedCents > 0;
   if (allocatedCents > availableCents) {
     errors.push(
-      `Allocated budget (${allocatedCents} cents) exceeds available budget (${availableCents} cents).`
+      `Allocated budget (${allocatedCents} cents) exceeds available budget (${availableCents} cents) by ${allocatedCents - availableCents} cents.`
+    );
+  } else if (allocatedCents <= 0) {
+    errors.push("Allocated budget must be greater than zero.");
+  }
+
+  const estimatedBudgetCompliant = !hasNegativeBudget && estimatedCents <= availableCents;
+  if (estimatedCents > availableCents) {
+    errors.push(
+      `Estimated expenses (${estimatedCents} cents) exceed available budget (${availableCents} cents) by ${estimatedCents - availableCents} cents.`
     );
   }
-  if (estimatedCents > availableCents) {
+
+  const overEstimatedCategories = workhorse.budgetBreakdown.filter(
+    (item) => item.estimatedCents > item.allocatedCents
+  );
+  if (overEstimatedCategories.length > 0) {
     warnings.push(
-      `Estimated expenses (${estimatedCents} cents) exceed available budget (${availableCents} cents).`
+      `${overEstimatedCategories.length} budget category(s) have estimated costs exceeding their category allocation.`
     );
   }
 
@@ -261,8 +323,12 @@ export function runDeterministicValidation(
     );
   }
 
-  // Check 4: Task dependencies
-  const dependencyErrors = validateTaskDependencies(mastermind, workhorse);
+  // Check 4: Task dependencies & checklist due dates
+  const dependencyErrors = validateTaskDependencies(
+    mastermind,
+    workhorse,
+    input.eventDate
+  );
   for (const depErr of dependencyErrors) {
     errors.push(depErr);
   }
@@ -294,7 +360,7 @@ export function runDeterministicValidation(
     errors.push("Plan must clearly document planning assumptions and estimated per-guest costs.");
   }
 
-  // Prep time warning (not an automatic hard fail if user chose tomorrow, unless 0 prep buffer)
+  // Prep time warning
   if (dateCheck.valid && dateCheck.daysUntilEvent < 7 && input.guestCount >= 100) {
     warnings.push(
       `Tight preparation window: only ${dateCheck.daysUntilEvent} day(s) until event for ${input.guestCount} guests.`
@@ -305,10 +371,18 @@ export function runDeterministicValidation(
     {
       id: "budget-limit",
       label: "Allocated budget within available budget",
-      passed: budgetCompliant,
-      details: budgetCompliant
-        ? `Allocated ${allocatedCents} cents <= available ${availableCents} cents.`
-        : `Over budget by ${allocatedCents - availableCents} cents.`,
+      passed: allocatedBudgetCompliant,
+      details: allocatedBudgetCompliant
+        ? `Allocated ${allocatedCents} cents <= available ${availableCents} cents (Remaining: ${remainingCents} cents).`
+        : `Allocated ${allocatedCents} cents exceeds available ${availableCents} cents by ${allocatedCents - availableCents} cents.`,
+    },
+    {
+      id: "estimated-budget-limit",
+      label: "Estimated expenses within available budget",
+      passed: estimatedBudgetCompliant,
+      details: estimatedBudgetCompliant
+        ? `Estimated ${estimatedCents} cents <= available ${availableCents} cents (Est. remaining: ${estimatedRemainingCents} cents).`
+        : `Estimated expenses (${estimatedCents} cents) exceed available budget (${availableCents} cents) by ${estimatedCents - availableCents} cents.`,
     },
     {
       id: "schedule-durations",
@@ -372,6 +446,7 @@ export function runDeterministicValidation(
       allocatedCents,
       remainingCents,
       estimatedCents,
+      estimatedRemainingCents,
       costPerGuestCents: workhorse.costPerGuestCents,
     },
     scheduleConflicts: conflicts,

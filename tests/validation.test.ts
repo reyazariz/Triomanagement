@@ -290,6 +290,64 @@ describe("Task Dependencies & Full Deterministic Validation", () => {
     expect(result.errors.some((e) => e.includes("lack a meaningful"))).toBe(true);
   });
 
+  it("surfaces estimated budget overruns as failed deterministic checks even when allocated is within budget", () => {
+    const estimatedOverrunWorkhorse: WorkhorseOutput = {
+      ...baseWorkhorse,
+      budgetBreakdown: [
+        { id: "B1", category: "Venue", allocatedCents: 200000, estimatedCents: 350000, actualCents: 0, percentage: 40, notes: "Hall rental" },
+        { id: "B2", category: "Catering", allocatedCents: 250000, estimatedCents: 260000, actualCents: 0, percentage: 50, notes: "Lunch service" },
+        { id: "B3", category: "Contingency Reserve", allocatedCents: 50000, estimatedCents: 0, actualCents: 0, percentage: 10, notes: "Buffer" },
+      ],
+    };
+
+    const result = runDeterministicValidation(
+      {
+        eventType: "conference",
+        eventDate: "2026-06-30",
+        totalBudget: 5000,
+        guestCount: 50,
+        currency: "USD",
+      },
+      baseMastermind,
+      estimatedOverrunWorkhorse,
+      REF_DATE
+    );
+
+    expect(result.passed).toBe(false);
+    expect(result.budgetSummary.allocatedCents).toBe(500000);
+    expect(result.budgetSummary.remainingCents).toBe(0);
+    expect(result.budgetSummary.estimatedCents).toBe(610000);
+    expect(result.budgetSummary.estimatedRemainingCents).toBe(-110000);
+    const estCheck = result.checks.find((c) => c.id === "estimated-budget-limit");
+    expect(estCheck?.passed).toBe(false);
+    expect(result.errors.some((e) => e.includes("Estimated expenses"))).toBe(true);
+  });
+
+  it("rejects checklist due dates scheduled after the event date", () => {
+    const lateChecklistWorkhorse: WorkhorseOutput = {
+      ...baseWorkhorse,
+      checklist: baseWorkhorse.checklist.map((c, idx) =>
+        idx === 3 ? { ...c, dueDate: "2026-07-05" } : c
+      ),
+    };
+
+    const result = runDeterministicValidation(
+      {
+        eventType: "conference",
+        eventDate: "2026-06-30",
+        totalBudget: 5000,
+        guestCount: 50,
+        currency: "USD",
+      },
+      baseMastermind,
+      lateChecklistWorkhorse,
+      REF_DATE
+    );
+
+    expect(result.passed).toBe(false);
+    expect(result.errors.some((e) => e.includes("after event date"))).toBe(true);
+  });
+
   it("validates agent schemas strictly", () => {
     expect(MastermindOutputSchema.safeParse({ planningSummary: "too short" }).success).toBe(false);
     expect(MastermindOutputSchema.safeParse(baseMastermind).success).toBe(true);

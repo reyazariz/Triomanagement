@@ -36,6 +36,7 @@ export function BudgetSection({
   const estimatedSum = items.reduce((s, i) => s + i.estimatedCents, 0);
   const remainingCents = totalBudgetCents - allocatedSum;
   const overBudget = remainingCents < 0;
+  const estimatedOverBudget = estimatedSum > totalBudgetCents;
 
   const beginEdit = (item: BudgetItem) => {
     setEditingId(item.id);
@@ -54,19 +55,26 @@ export function BudgetSection({
 
   return (
     <div className="space-y-6">
-      {overBudget && (
+      {(overBudget || estimatedOverBudget) && (
         <div
           role="alert"
           className="flex items-start gap-3 rounded-2xl border border-[var(--accent-red)]/50 bg-[var(--accent-red-soft)] p-4 text-xs text-[var(--accent-red)]"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
+          <div className="space-y-1">
             <p className="font-semibold">Budget Ceiling Exceeded</p>
-            <p className="mt-0.5">
-              Total allocated funds exceed your available budget by{" "}
-              {formatCurrency(Math.abs(remainingCents), currency)}. Adjust category allocations to
-              restore verified compliance.
-            </p>
+            {overBudget && (
+              <p>
+                Total allocated funds exceed your available budget by{" "}
+                {formatCurrency(Math.abs(remainingCents), currency)}.
+              </p>
+            )}
+            {estimatedOverBudget && (
+              <p>
+                Total estimated expenses exceed your available budget by{" "}
+                {formatCurrency(estimatedSum - totalBudgetCents, currency)}.
+              </p>
+            )}
           </div>
         </div>
       )}

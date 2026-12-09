@@ -142,8 +142,15 @@ export async function runMastermindAgent(options: {
   daysUntilEvent: number;
   corrections?: CorrectionRequest[];
   forceDeterministic?: boolean;
+  signal?: AbortSignal;
 }): Promise<MastermindRunResult> {
-  const { input, daysUntilEvent, corrections = [], forceDeterministic = false } = options;
+  const {
+    input,
+    daysUntilEvent,
+    corrections = [],
+    forceDeterministic = false,
+    signal,
+  } = options;
 
   if (!forceDeterministic && isGeminiConfigured()) {
     const userPrompt = buildMastermindUserPrompt(input, daysUntilEvent, corrections);
@@ -152,6 +159,7 @@ export async function runMastermindAgent(options: {
       userPrompt,
       schema: MastermindOutputSchema,
       temperature: 0.25,
+      signal,
     });
 
     if (geminiResult.ok) {
@@ -159,6 +167,12 @@ export async function runMastermindAgent(options: {
         output: geminiResult.data,
         source: "gemini",
       };
+    }
+
+    if (geminiResult.aborted) {
+      const abortErr = new Error(geminiResult.reason);
+      abortErr.name = "AbortError";
+      throw abortErr;
     }
 
     return {

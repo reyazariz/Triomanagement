@@ -269,6 +269,7 @@ export async function runWorkhorseAgent(options: {
   todayIso: string;
   corrections?: CorrectionRequest[];
   forceDeterministic?: boolean;
+  signal?: AbortSignal;
 }): Promise<WorkhorseRunResult> {
   const {
     input,
@@ -276,6 +277,7 @@ export async function runWorkhorseAgent(options: {
     todayIso,
     corrections = [],
     forceDeterministic = false,
+    signal,
   } = options;
 
   if (!forceDeterministic && isGeminiConfigured()) {
@@ -290,6 +292,7 @@ export async function runWorkhorseAgent(options: {
       userPrompt,
       schema: WorkhorseOutputSchema,
       temperature: 0.25,
+      signal,
     });
 
     if (geminiResult.ok) {
@@ -297,6 +300,12 @@ export async function runWorkhorseAgent(options: {
         output: sanitizeWorkhorseBudget(input, geminiResult.data),
         source: "gemini",
       };
+    }
+
+    if (geminiResult.aborted) {
+      const abortErr = new Error(geminiResult.reason);
+      abortErr.name = "AbortError";
+      throw abortErr;
     }
 
     return {

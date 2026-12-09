@@ -1,26 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isGeminiConfigured } from "@/agents/geminiClient";
 import { orchestrateEventPlan } from "@/agents/orchestrator";
+import {
+  DETERMINISTIC_RATE_LIMIT,
+  GEMINI_RATE_LIMIT,
+  getClientIdentifier,
+  planRateLimiter,
+} from "@/lib/rateLimit";
 import { StreamEvent } from "@/lib/schemas";
+import {
+  MAX_PLAN_REQUEST_BYTES,
+  readBoundedJsonRequest,
+  sanitizeErrorMessage,
+  validatePlanRequestShape,
+} from "@/lib/security";
 import { validateEventInput } from "@/lib/validation";
 
 export const runtime = "nodejs";
 
 export async function POST(req: NextRequest) {
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
+  // 1. Bounded JSON body read & malformed payload rejection
+  const bodyResult = await readBoundedJsonRequest(req, MAX_PLAN_REQUEST_BYTES);
+  if (!bodyResult.ok) {
     return NextResponse.json(
-      { error: "Invalid JSON request body." },
+      { error: bodyResult.error },
+      { status: bodyResult.status }
+    );
+  }
+
+  // 2. Strict shape & field-type validation (reject arrays, unknown fields, bad booleans)
+  const shapeResult = validatePlanRequestShape(bodyResult.data);
+  if (!shapeResult.ok) {
+    return NextResponse.json(
+      {
+        error: shapeResult.error,
+        ...(shapeResult.fieldErrors ? { fieldErrors: shapeResult.fieldErrors } : {}),
+      },
       { status: 400 }
     );
   }
 
-  const rawRecord =
-    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-  const forceDeterministic = Boolean(rawRecord.forceDeterministic);
+  const { forceDeterministic, rawEventInput } = shapeResult;
 
-  const validation = validateEventInput(rawRecord);
+  // 3. Domain input validation (date, positive budget/guests, custom event name)
+  const validation = validateEventInput(rawEventInput);
   if (!validation.valid) {
     return NextResponse.json(
       {
@@ -31,6 +54,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // 4. Rate limiting (stricter bucket when Gemini-backed execution is active)
+  const willUseGemini = !forceDeterministic && isGeminiConfigured();
+  const policy = willUseGemini ? GEMINI_RATE_LIMIT : DETERMINISTIC_RATE_LIMIT;
+  const clientKey = `${willUseGemini ? "gemini" : "det"}:${getClientIdentifier(req.headers)}`;
+  const rate = planRateLimiter.consume(clientKey, policy.limit, policy.windowMs);
+
+  if (!rate.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many planning requests. Please wait before submitting another brief.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rate.retryAfterSeconds),
+          "X-RateLimit-Limit": String(rate.limit),
+          "X-RateLimit-Remaining": "0",
+        },
+      }
+    );
+  }
+
   const streamMode = req.headers.get("accept")?.includes("application/x-ndjson");
 
   if (!streamMode) {
@@ -38,23 +83,58 @@ export async function POST(req: NextRequest) {
       const plan = await orchestrateEventPlan({
         rawInput: validation.data,
         forceDeterministic,
+        signal: req.signal,
       });
-      return NextResponse.json({ plan }, { status: 200 });
+      return NextResponse.json(
+        { plan },
+        {
+          status: 200,
+          headers: {
+            "X-RateLimit-Limit": String(rate.limit),
+            "X-RateLimit-Remaining": String(rate.remaining),
+          },
+        }
+      );
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to orchestrate event plan.";
-      return NextResponse.json({ error: message }, { status: 500 });
+      if (req.signal.aborted) {
+        return NextResponse.json(
+          { error: "Planning request was cancelled." },
+          { status: 499 }
+        );
+      }
+      return NextResponse.json(
+        {
+          error: sanitizeErrorMessage(
+            err,
+            "Failed to generate event plan. Please try again."
+          ),
+        },
+        { status: 500 }
+      );
     }
   }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
+      let closed = false;
+      const safeClose = () => {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // Already closed/errored
+          }
+        }
+      };
+
       const send = (event: StreamEvent) => {
+        if (closed || req.signal.aborted) return;
         try {
           controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
         } catch {
-          // Stream closed by client
+          closed = true;
         }
       };
 
@@ -62,16 +142,21 @@ export async function POST(req: NextRequest) {
         await orchestrateEventPlan({
           rawInput: validation.data,
           forceDeterministic,
+          signal: req.signal,
           onEvent: send,
         });
       } catch (err) {
-        const safeMsg =
-          err instanceof Error
-            ? err.message
-            : "An unexpected error occurred during event planning.";
-        send({ type: "error", message: safeMsg });
+        if (!req.signal.aborted) {
+          send({
+            type: "error",
+            message: sanitizeErrorMessage(
+              err,
+              "An unexpected error occurred during event planning."
+            ),
+          });
+        }
       } finally {
-        controller.close();
+        safeClose();
       }
     },
   });
@@ -82,6 +167,8 @@ export async function POST(req: NextRequest) {
       "Content-Type": "application/x-ndjson; charset=utf-8",
       "Cache-Control": "no-store, no-transform",
       "X-Content-Type-Options": "nosniff",
+      "X-RateLimit-Limit": String(rate.limit),
+      "X-RateLimit-Remaining": String(rate.remaining),
     },
   });
 }
