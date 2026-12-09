@@ -10,6 +10,7 @@ import {
   toCents,
 } from "@/lib/currency";
 import { BudgetChart } from "@/components/BudgetChart";
+import { AnimatedNumber, SpotlightSurface } from "@/components/MotionPrimitives";
 
 interface BudgetSectionProps {
   items: BudgetItem[];
@@ -81,38 +82,50 @@ export function BudgetSection({
 
       {/* Top Metrics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="solid-panel rounded-2xl p-4">
+        <SpotlightSurface className="solid-panel rounded-2xl p-4">
           <p className="text-xs text-[var(--text-secondary)]">Available Ceiling</p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--text-primary)]">
-            {formatCurrency(totalBudgetCents, currency)}
+            <AnimatedNumber
+              value={totalBudgetCents}
+              formatter={(v) => formatCurrency(Math.round(v), currency)}
+            />
           </p>
-        </div>
-        <div className="solid-panel rounded-2xl p-4">
+        </SpotlightSurface>
+        <SpotlightSurface className="solid-panel rounded-2xl p-4">
           <p className="text-xs text-[var(--text-secondary)]">Total Allocated</p>
           <p
             className={`mt-1 font-mono text-xl font-semibold ${
               overBudget ? "text-[var(--accent-red)]" : "text-[var(--accent-champagne)]"
             }`}
           >
-            {formatCurrency(allocatedSum, currency)}
+            <AnimatedNumber
+              value={allocatedSum}
+              formatter={(v) => formatCurrency(Math.round(v), currency)}
+            />
           </p>
-        </div>
-        <div className="solid-panel rounded-2xl p-4">
+        </SpotlightSurface>
+        <SpotlightSurface className="solid-panel rounded-2xl p-4">
           <p className="text-xs text-[var(--text-secondary)]">Unallocated / Remaining</p>
           <p
             className={`mt-1 font-mono text-xl font-semibold ${
               overBudget ? "text-[var(--accent-red)]" : "text-[var(--accent-sage)]"
             }`}
           >
-            {formatCurrency(remainingCents, currency)}
+            <AnimatedNumber
+              value={remainingCents}
+              formatter={(v) => formatCurrency(Math.round(v), currency)}
+            />
           </p>
-        </div>
-        <div className="solid-panel rounded-2xl p-4">
+        </SpotlightSurface>
+        <SpotlightSurface className="solid-panel rounded-2xl p-4">
           <p className="text-xs text-[var(--text-secondary)]">Cost Per Guest</p>
           <p className="mt-1 font-mono text-xl font-semibold text-[var(--text-primary)]">
-            {formatCurrency(costPerGuestCents, currency)}
+            <AnimatedNumber
+              value={costPerGuestCents}
+              formatter={(v) => formatCurrency(Math.round(v), currency)}
+            />
           </p>
-        </div>
+        </SpotlightSurface>
       </div>
 
       {/* Visualization + Editable Category Table */}
@@ -149,7 +162,7 @@ export function BudgetSection({
               return (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3.5"
+                  className="card-lift rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3.5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>

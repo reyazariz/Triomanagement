@@ -100,7 +100,7 @@ export function ShareBloom({ plan }: ShareBloomProps) {
       <div
         className={`flex items-center gap-1.5 overflow-hidden transition-all duration-300 ${
           open
-            ? "mr-2 max-w-[340px] opacity-100 translate-x-0"
+            ? "mr-2 max-w-[360px] opacity-100 translate-x-0"
             : "mr-0 max-w-0 opacity-0 translate-x-3 pointer-events-none"
         }`}
         aria-hidden={!open}
@@ -109,12 +109,19 @@ export function ShareBloom({ plan }: ShareBloomProps) {
           type="button"
           onClick={handleCopyLink}
           tabIndex={open ? 0 : -1}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+          style={{ transitionDelay: open ? "40ms" : "0ms" }}
+          className="btn-secondary group inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium"
         >
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-[var(--accent-sage)]" aria-hidden="true" />
+            <Check
+              className="h-3.5 w-3.5 text-[var(--accent-sage)] transition-transform duration-200 scale-110"
+              aria-hidden="true"
+            />
           ) : (
-            <Copy className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+            <Copy
+              className="h-3.5 w-3.5 text-[var(--accent-champagne)] transition-transform duration-200 group-hover:scale-110"
+              aria-hidden="true"
+            />
           )}
           {copied ? "Copied" : "Copy Link"}
         </button>
@@ -123,9 +130,13 @@ export function ShareBloom({ plan }: ShareBloomProps) {
           type="button"
           onClick={handleNativeShare}
           tabIndex={open ? 0 : -1}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+          style={{ transitionDelay: open ? "90ms" : "0ms" }}
+          className="btn-secondary group inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium"
         >
-          <Share2 className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+          <Share2
+            className="h-3.5 w-3.5 text-[var(--accent-champagne)] transition-transform duration-200 group-hover:scale-110"
+            aria-hidden="true"
+          />
           Share
         </button>
 
@@ -133,9 +144,13 @@ export function ShareBloom({ plan }: ShareBloomProps) {
           type="button"
           onClick={handleExportJson}
           tabIndex={open ? 0 : -1}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+          style={{ transitionDelay: open ? "140ms" : "0ms" }}
+          className="btn-secondary group inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-medium"
         >
-          <FileDown className="h-3.5 w-3.5 text-[var(--accent-sage)]" aria-hidden="true" />
+          <FileDown
+            className="h-3.5 w-3.5 text-[var(--accent-sage)] transition-transform duration-200 group-hover:translate-y-0.5"
+            aria-hidden="true"
+          />
           Export
         </button>
       </div>
@@ -146,16 +161,16 @@ export function ShareBloom({ plan }: ShareBloomProps) {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={open ? "Close share options" : "Open Share Bloom options"}
-        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-300 ${
+        className={`group inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-all duration-300 active:scale-[0.98] ${
           open
-            ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]"
-            : "border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+            ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)] shadow-[0_0_20px_var(--accent-champagne-glow)]"
+            : "btn-secondary"
         }`}
       >
         {open ? (
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <X className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-90" aria-hidden="true" />
         ) : (
-          <Share2 className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+          <Share2 className="h-3.5 w-3.5 text-[var(--accent-champagne)] transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
         )}
         <span>Share Bloom</span>
       </button>

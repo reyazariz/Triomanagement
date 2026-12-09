@@ -70,7 +70,7 @@ export function ScheduleSection({
         {sorted.map((act) => (
           <article
             key={act.id}
-            className="solid-panel flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
+            className="solid-panel card-lift group flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center"
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
               <div className="shrink-0 rounded-xl border border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] px-3.5 py-2 text-center font-mono">
@@ -111,9 +111,12 @@ export function ScheduleSection({
             <button
               type="button"
               onClick={() => openEditor(act)}
-              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] sm:self-center"
+              className="btn-secondary group/btn inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl px-3 py-1.5 text-xs font-medium sm:self-center"
             >
-              <Edit3 className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+              <Edit3
+                className="h-3.5 w-3.5 text-[var(--accent-champagne)] transition-transform duration-200 group-hover/btn:scale-110"
+                aria-hidden="true"
+              />
               <span>Edit Slot</span>
             </button>
           </article>

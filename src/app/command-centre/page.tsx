@@ -16,6 +16,12 @@ import {
   XCircle,
 } from "lucide-react";
 import { AgentKey, usePlan } from "@/lib/planContext";
+import {
+  AmbientTriadOrbits,
+  AnimatedNumber,
+  RevealSection,
+  SpotlightSurface,
+} from "@/components/MotionPrimitives";
 
 const AGENT_META: Record<
   AgentKey,
@@ -64,29 +70,66 @@ export default function CommandCentrePage() {
 
   if (!hasExecutionData) {
     return (
-      <div className="mx-auto max-w-3xl py-12 text-center animate-fade-up">
-        <div className="liquid-glass rounded-3xl p-10">
-          <Cpu className="mx-auto h-10 w-10 text-[var(--accent-champagne)]" aria-hidden="true" />
-          <h1
-            className="mt-4 text-3xl font-semibold text-[var(--text-primary)]"
-            style={{ fontFamily: "var(--font-display), Georgia, serif" }}
-          >
-            Agent Command Centre Idle
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm text-[var(--text-secondary)]">
-            No planning run has been dispatched in this session. Configure your event parameters to
-            observe live collaboration between Mastermind, Workhorse, and Devil&apos;s Advocate.
-          </p>
-          <div className="mt-6 flex justify-center gap-3">
-            <Link
-              href="/configure"
-              className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-champagne)] px-5 py-2.5 text-sm font-semibold text-[#151413]"
+      <div className="mx-auto max-w-4xl py-10 animate-fade-up">
+        <SpotlightSurface className="liquid-glass relative overflow-hidden rounded-3xl p-8 sm:p-12">
+          <AmbientTriadOrbits />
+          <div className="relative mx-auto max-w-2xl text-center">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)] shadow-[var(--shadow-panel)]">
+              <Cpu className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--accent-champagne)]">
+              Real-Time Agent Telemetry
+            </p>
+            <h1
+              className="mt-2 text-3xl font-semibold text-[var(--text-primary)] sm:text-4xl"
+              style={{ fontFamily: "var(--font-display), Georgia, serif" }}
             >
-              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-              <span>Configure Event</span>
-            </Link>
+              Agent Command Centre Idle
+            </h1>
+            <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)]">
+              No planning run has been dispatched in this session. Configure your event parameters
+              to stream live collaboration between Mastermind, Workhorse, and Devil&apos;s Advocate.
+            </p>
+
+            <div className="mt-8 grid gap-3 text-left sm:grid-cols-3">
+              {(Object.keys(AGENT_META) as AgentKey[]).map((key, idx) => {
+                const meta = AGENT_META[key];
+                const Icon = meta.icon;
+                return (
+                  <div
+                    key={key}
+                    className="card-lift rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] text-[var(--accent-champagne)]">
+                        0{idx + 1} · {meta.code}
+                      </span>
+                      <Icon className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">
+                      {meta.name}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">{meta.role}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="mt-8 flex justify-center gap-3">
+              <Link
+                href="/configure"
+                className="btn-primary group inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold"
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                <span>Configure Event</span>
+                <ArrowRight
+                  className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              </Link>
+            </div>
           </div>
-        </div>
+        </SpotlightSurface>
       </div>
     );
   }
@@ -94,7 +137,7 @@ export default function CommandCentrePage() {
   return (
     <div className="space-y-8 animate-fade-up">
       {/* Header & Global Execution Progress */}
-      <section className="liquid-glass rounded-2xl p-6">
+      <SpotlightSurface className="liquid-glass rounded-2xl p-6">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -128,20 +171,26 @@ export default function CommandCentrePage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
               href="/configure"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+              className="btn-secondary group inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium"
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <RefreshCw
+                className="h-3.5 w-3.5 transition-transform duration-300 group-hover:rotate-90"
+                aria-hidden="true"
+              />
               <span>New Brief</span>
             </Link>
 
             {plan && !isExecuting && (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--accent-champagne)] px-4 py-2 text-xs font-semibold text-[#151413] hover:opacity-90"
+                className="btn-primary group inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold"
               >
                 <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Open Event Plan</span>
-                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <ArrowRight
+                  className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
               </Link>
             )}
           </div>
@@ -152,7 +201,7 @@ export default function CommandCentrePage() {
           <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
             <span>Orchestration Progress</span>
             <span className="font-mono font-semibold text-[var(--text-primary)]">
-              {progressPercent}%
+              <AnimatedNumber value={progressPercent} formatter={(v) => `${Math.round(v)}%`} />
             </span>
           </div>
           <div
@@ -186,11 +235,11 @@ export default function CommandCentrePage() {
             <span>{executionError}</span>
           </div>
         )}
-      </section>
+      </SpotlightSurface>
 
       {/* Three Agent Status Cards */}
       <section aria-label="Agent Trio Live Status" className="grid gap-4 lg:grid-cols-3">
-        {(Object.keys(AGENT_META) as AgentKey[]).map((key) => {
+        {(Object.keys(AGENT_META) as AgentKey[]).map((key, idx) => {
           const meta = AGENT_META[key];
           const Icon = meta.icon;
           const live = agentStates[key];
@@ -206,103 +255,116 @@ export default function CommandCentrePage() {
               : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]";
 
           return (
-            <article key={key} className="solid-panel flex flex-col justify-between rounded-2xl p-5">
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent-champagne)]">
-                      <Icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
-                        {meta.code}
-                      </p>
-                      <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                        {meta.name}
-                      </h2>
-                      <p className="text-xs text-[var(--text-secondary)]">{meta.role}</p>
+            <RevealSection key={key} staggerIndex={idx} className="h-full">
+              <SpotlightSurface
+                tilt
+                className="solid-panel group flex h-full flex-col justify-between rounded-2xl p-5"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent-champagne)] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-105 ${
+                          live.status === "working"
+                            ? "shadow-[0_0_16px_var(--accent-champagne-glow)] animate-pulse"
+                            : ""
+                        }`}
+                      >
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <p className="font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
+                          {meta.code}
+                        </p>
+                        <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                          {meta.name}
+                        </h2>
+                        <p className="text-xs text-[var(--text-secondary)]">{meta.role}</p>
+                      </div>
                     </div>
+
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusStyles}`}
+                    >
+                      {live.status}
+                    </span>
                   </div>
 
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusStyles}`}
-                  >
-                    {live.status}
-                  </span>
-                </div>
+                  <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {live.currentTask}
+                  </p>
 
-                <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {live.currentTask}
-                </p>
-
-                <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
-                  <div
-                    className={`h-full transition-all duration-300 ${
-                      live.status === "rejected"
-                        ? "bg-[var(--accent-red)]"
-                        : live.status === "approved" || live.status === "completed"
-                        ? "bg-[var(--accent-sage)]"
-                        : "bg-[var(--accent-champagne)]"
-                    }`}
-                    style={{ width: `${live.progress}%` }}
-                  />
-                </div>
-              </div>
-
-              {plan && (
-                <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
-                  <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setExpandedAgent(isOpen ? null : key)}
-                    className="flex w-full items-center justify-between text-xs font-medium text-[var(--accent-champagne)]"
-                  >
-                    <span>Inspect Agent Output</span>
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform ${isOpen ? "rotate-180" : ""}`}
+                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        live.status === "rejected"
+                          ? "bg-[var(--accent-red)]"
+                          : live.status === "approved" || live.status === "completed"
+                          ? "bg-[var(--accent-sage)]"
+                          : "bg-[var(--accent-champagne)]"
+                      }`}
+                      style={{ width: `${live.progress}%` }}
                     />
-                  </button>
-                  {isOpen && (
-                    <div className="mt-3 space-y-1.5 text-xs text-[var(--text-secondary)]">
-                      {key === "mastermind" && (
-                        <>
-                          <p className="text-[var(--text-primary)]">
-                            {plan.mastermind.planningSummary}
-                          </p>
-                          <p className="font-mono text-[11px]">
-                            Tasks: {plan.mastermind.tasks.length} · Phases:{" "}
-                            {plan.mastermind.timeline.length}
-                          </p>
-                        </>
-                      )}
-                      {key === "workhorse" && (
-                        <>
-                          <p className="text-[var(--text-primary)]">
-                            Scheduled {plan.workhorse.schedule.length} chronological blocks across{" "}
-                            {plan.workhorse.budgetBreakdown.length} budget categories.
-                          </p>
-                          <p className="font-mono text-[11px]">
-                            Checklist: {plan.workhorse.checklist.length} items · Resources:{" "}
-                            {plan.workhorse.resourceRequirements.length}
-                          </p>
-                        </>
-                      )}
-                      {key === "devils-advocate" && (
-                        <>
-                          <p className="text-[var(--text-primary)]">
-                            {plan.audit.verificationReport.summary}
-                          </p>
-                          <p className="font-mono text-[11px]">
-                            Verdict: {plan.audit.verdict} · Risk Score:{" "}
-                            {plan.audit.overallRiskScore}/100
-                          </p>
-                        </>
-                      )}
-                    </div>
-                  )}
+                  </div>
                 </div>
-              )}
-            </article>
+
+                {plan && (
+                  <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() => setExpandedAgent(isOpen ? null : key)}
+                      className="flex w-full items-center justify-between rounded-lg py-0.5 text-xs font-medium text-[var(--accent-champagne)]"
+                    >
+                      <span>Inspect Agent Output</span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform duration-200 ${
+                          isOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="mt-3 space-y-1.5 text-xs text-[var(--text-secondary)] animate-fade-up">
+                        {key === "mastermind" && (
+                          <>
+                            <p className="text-[var(--text-primary)]">
+                              {plan.mastermind.planningSummary}
+                            </p>
+                            <p className="font-mono text-[11px]">
+                              Tasks: {plan.mastermind.tasks.length} · Phases:{" "}
+                              {plan.mastermind.timeline.length}
+                            </p>
+                          </>
+                        )}
+                        {key === "workhorse" && (
+                          <>
+                            <p className="text-[var(--text-primary)]">
+                              Scheduled {plan.workhorse.schedule.length} chronological blocks across{" "}
+                              {plan.workhorse.budgetBreakdown.length} budget categories.
+                            </p>
+                            <p className="font-mono text-[11px]">
+                              Checklist: {plan.workhorse.checklist.length} items · Resources:{" "}
+                              {plan.workhorse.resourceRequirements.length}
+                            </p>
+                          </>
+                        )}
+                        {key === "devils-advocate" && (
+                          <>
+                            <p className="text-[var(--text-primary)]">
+                              {plan.audit.verificationReport.summary}
+                            </p>
+                            <p className="font-mono text-[11px]">
+                              Verdict: {plan.audit.verdict} · Risk Score:{" "}
+                              {plan.audit.overallRiskScore}/100
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </SpotlightSurface>
+            </RevealSection>
           );
         })}
       </section>

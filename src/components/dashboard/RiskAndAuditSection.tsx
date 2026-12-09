@@ -32,7 +32,7 @@ export function RiskAssessmentSection({ plan }: { plan: VerifiedEventPlan }) {
               : "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]";
 
           return (
-            <article key={risk.id} className="solid-panel rounded-2xl p-5 space-y-3">
+            <article key={risk.id} className="solid-panel card-lift rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs text-[var(--text-muted)]">{risk.id}</span>
                 <div className="flex items-center gap-2">

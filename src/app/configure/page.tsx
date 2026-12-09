@@ -8,6 +8,7 @@ import {
   Calendar,
   Cpu,
   Info,
+  Loader2,
   Sparkles,
   Users,
   Wallet,
@@ -21,6 +22,7 @@ import {
   toCents,
 } from "@/lib/currency";
 import { validateEventDate, validateEventInput } from "@/lib/validation";
+import { AnimatedNumber, SpotlightSurface } from "@/components/MotionPrimitives";
 
 const EVENT_TYPE_OPTIONS: {
   value: EventType;
@@ -127,10 +129,14 @@ export default function ConfigurePage() {
     try {
       const totalCents = toCents(form.totalBudget);
       const perGuestCents = calculateCostPerGuestCents(totalCents, form.guestCount);
+      const reserveCents = Math.round(totalCents * 0.08);
       return {
+        totalCents,
+        perGuestCents,
+        reserveCents,
         totalFormatted: formatCurrency(totalCents, form.currency),
         perGuestFormatted: formatCurrency(perGuestCents, form.currency),
-        reserveFormatted: formatCurrency(Math.round(totalCents * 0.08), form.currency),
+        reserveFormatted: formatCurrency(reserveCents, form.currency),
       };
     } catch {
       return null;
@@ -228,10 +234,10 @@ export default function ConfigurePage() {
                     type="button"
                     onClick={() => updateField("eventType", opt.value)}
                     aria-pressed={selected}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    className={`rounded-xl border p-3 text-left transition-all duration-200 active:scale-[0.985] ${
                       selected
-                        ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 hover:border-[var(--border-strong)]"
+                        ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] shadow-[var(--shadow-panel)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/65 hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)] hover:shadow-[var(--shadow-panel)]"
                     }`}
                   >
                     <p
@@ -467,17 +473,29 @@ export default function ConfigurePage() {
           <button
             type="submit"
             disabled={isExecuting}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-champagne)] px-6 py-3.5 text-sm font-semibold text-[#151413] transition hover:opacity-90 disabled:opacity-50"
+            className="btn-primary group flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 text-sm font-semibold disabled:opacity-50"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            {isExecuting ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Sparkles
+                className="h-4 w-4 transition-transform duration-200 group-hover:scale-110"
+                aria-hidden="true"
+              />
+            )}
             <span>{isExecuting ? "Agents Executing..." : "Launch Three-Agent Planning"}</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            {!isExecuting && (
+              <ArrowRight
+                className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
+                aria-hidden="true"
+              />
+            )}
           </button>
         </form>
 
         {/* Live Summary & Contextual Guidance Sidebar */}
         <aside className="space-y-4">
-          <div className="liquid-glass rounded-2xl p-6">
+          <SpotlightSurface className="liquid-glass rounded-2xl p-6">
             <h2 className="text-sm font-semibold uppercase tracking-[0.14em] text-[var(--accent-champagne)]">
               Live Brief Summary
             </h2>
@@ -493,31 +511,52 @@ export default function ConfigurePage() {
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
                 <dt className="text-[var(--text-secondary)]">Total Budget</dt>
                 <dd className="font-mono font-semibold text-[var(--text-primary)]">
-                  {budgetSummary ? budgetSummary.totalFormatted : "—"}
+                  {budgetSummary ? (
+                    <AnimatedNumber
+                      value={budgetSummary.totalCents}
+                      formatter={(v) => formatCurrency(Math.round(v), form.currency)}
+                    />
+                  ) : (
+                    "—"
+                  )}
                 </dd>
               </div>
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
                 <dt className="text-[var(--text-secondary)]">Guest Count</dt>
                 <dd className="font-mono font-semibold text-[var(--text-primary)]">
-                  {form.guestCount > 0 ? form.guestCount.toLocaleString() : "—"}
+                  {form.guestCount > 0 ? <AnimatedNumber value={form.guestCount} /> : "—"}
                 </dd>
               </div>
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
                 <dt className="text-[var(--text-secondary)]">Est. Cost / Guest</dt>
                 <dd className="font-mono font-semibold text-[var(--accent-champagne)]">
-                  {budgetSummary ? budgetSummary.perGuestFormatted : "—"}
+                  {budgetSummary ? (
+                    <AnimatedNumber
+                      value={budgetSummary.perGuestCents}
+                      formatter={(v) => formatCurrency(Math.round(v), form.currency)}
+                    />
+                  ) : (
+                    "—"
+                  )}
                 </dd>
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-[var(--text-secondary)]">Suggested 8% Reserve</dt>
                 <dd className="font-mono font-medium text-[var(--accent-sage)]">
-                  {budgetSummary ? budgetSummary.reserveFormatted : "—"}
+                  {budgetSummary ? (
+                    <AnimatedNumber
+                      value={budgetSummary.reserveCents}
+                      formatter={(v) => formatCurrency(Math.round(v), form.currency)}
+                    />
+                  ) : (
+                    "—"
+                  )}
                 </dd>
               </div>
             </dl>
-          </div>
+          </SpotlightSurface>
 
-          <div className="surface-card rounded-2xl p-5">
+          <SpotlightSurface className="surface-card rounded-2xl p-5">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--accent-sage)]">
               <Info className="h-4 w-4" aria-hidden="true" />
               <span>Contextual Guidance</span>
@@ -531,7 +570,7 @@ export default function ConfigurePage() {
                 audit task lead times and vendor compression closely.
               </p>
             )}
-          </div>
+          </SpotlightSurface>
         </aside>
       </div>
     </div>

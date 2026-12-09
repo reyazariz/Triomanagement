@@ -113,9 +113,12 @@ export function ChecklistSection({
         <button
           type="button"
           onClick={() => setAddingOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-champagne)] px-3.5 py-2 text-xs font-semibold text-[#151413]"
+          className="btn-primary group inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
         >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <Plus
+            className="h-3.5 w-3.5 transition-transform duration-200 group-hover:rotate-90"
+            aria-hidden="true"
+          />
           <span>Add Task</span>
         </button>
       </div>
@@ -139,7 +142,7 @@ export function ChecklistSection({
             return (
               <article
                 key={item.id}
-                className="solid-panel flex flex-col justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:items-center"
+                className="solid-panel card-lift flex flex-col justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:items-center"
               >
                 <div className="flex items-start gap-3">
                   <button

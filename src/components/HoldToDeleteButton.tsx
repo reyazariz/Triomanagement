@@ -76,14 +76,23 @@ export function HoldToDeleteButton({
           }
         }}
         aria-label={`Hold to delete ${itemLabel}, or press Enter for keyboard confirmation`}
-        className="relative inline-flex select-none items-center gap-1.5 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-red)] transition hover:border-[var(--accent-red)]/50"
+        className={`group relative inline-flex select-none items-center gap-1.5 overflow-hidden rounded-lg border px-2.5 py-1.5 text-xs font-medium text-[var(--accent-red)] transition-all duration-200 ${
+          holding
+            ? "scale-[0.97] border-[var(--accent-red)]/60 bg-[var(--bg-elevated)]"
+            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:-translate-y-0.5 hover:border-[var(--accent-red)]/50 hover:shadow-[0_6px_16px_rgba(201,104,96,0.16)]"
+        }`}
       >
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent-red-soft)] transition-none"
           style={{ width: `${progress}%` }}
         />
-        <Trash2 className="relative z-10 h-3.5 w-3.5" aria-hidden="true" />
+        <Trash2
+          className={`relative z-10 h-3.5 w-3.5 transition-transform duration-200 ${
+            holding ? "scale-110" : "group-hover:scale-105"
+          }`}
+          aria-hidden="true"
+        />
         <span className="relative z-10">
           {holding ? `Hold… ${Math.round(progress)}%` : "Hold to delete"}
         </span>
@@ -93,7 +102,7 @@ export function HoldToDeleteButton({
         <div
           role="group"
           aria-label={`Confirm deletion of ${itemLabel}`}
-          className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-red)]/40 bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+          className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-red)]/40 bg-[var(--bg-elevated)] px-2 py-1 text-xs animate-fade-up"
         >
           <span className="text-[var(--text-secondary)]">Remove?</span>
           <button

@@ -110,17 +110,22 @@ export function BudgetChart({
         {segments.map((seg) => (
           <li
             key={seg.item.id}
+            tabIndex={0}
             onMouseEnter={() => setHoveredId(seg.item.id)}
             onMouseLeave={() => setHoveredId(null)}
-            className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs transition ${
+            onFocus={() => setHoveredId(seg.item.id)}
+            onBlur={() => setHoveredId(null)}
+            className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2 text-xs transition-all duration-200 ${
               hoveredId === seg.item.id
-                ? "border-[var(--border-strong)] bg-[var(--bg-surface)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/45"
+                ? "translate-x-0.5 border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[var(--shadow-panel)]"
+                : "border-[var(--border-subtle)] bg-[var(--bg-surface)]/45 hover:border-[var(--border-hover)]"
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <span
-                className="h-3 w-3 shrink-0 rounded-full"
+                className={`h-3 w-3 shrink-0 rounded-full transition-transform duration-200 ${
+                  hoveredId === seg.item.id ? "scale-125" : ""
+                }`}
                 style={{ backgroundColor: seg.color }}
                 aria-hidden="true"
               />

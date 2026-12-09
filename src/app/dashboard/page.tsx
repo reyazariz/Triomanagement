@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   ClipboardList,
@@ -20,6 +21,12 @@ import { usePlan } from "@/lib/planContext";
 import { formatCurrency, toCents } from "@/lib/currency";
 import { decodeShareToken } from "@/lib/sharePlan";
 import { ShareBloom } from "@/components/ShareBloom";
+import {
+  AmbientTriadOrbits,
+  AnimatedNumber,
+  RevealSection,
+  SpotlightSurface,
+} from "@/components/MotionPrimitives";
 import { ScheduleSection } from "@/components/dashboard/ScheduleSection";
 import { BudgetSection } from "@/components/dashboard/BudgetSection";
 import { ChecklistSection } from "@/components/dashboard/ChecklistSection";
@@ -153,29 +160,63 @@ function DashboardInner() {
 
   if (!plan) {
     return (
-      <div className="mx-auto max-w-2xl py-14 text-center animate-fade-up">
-        <div className="liquid-glass rounded-3xl p-10">
-          <LayoutDashboard
-            className="mx-auto h-10 w-10 text-[var(--accent-champagne)]"
-            aria-hidden="true"
-          />
-          <h1
-            className="mt-4 text-3xl font-semibold text-[var(--text-primary)]"
-            style={{ fontFamily: "var(--font-display), Georgia, serif" }}
-          >
-            No Event Plan Generated Yet
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm text-[var(--text-secondary)]">
-            Configure your event brief to launch Mastermind, Workhorse, and Devil&apos;s Advocate.
-          </p>
-          <Link
-            href="/configure"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[var(--accent-champagne)] px-6 py-3 text-sm font-semibold text-[#151413]"
-          >
-            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-            <span>Configure Event</span>
-          </Link>
-        </div>
+      <div className="mx-auto max-w-4xl py-10 animate-fade-up">
+        <SpotlightSurface className="liquid-glass relative overflow-hidden rounded-3xl p-8 sm:p-12">
+          <AmbientTriadOrbits />
+          <div className="relative mx-auto max-w-2xl text-center">
+            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)] shadow-[var(--shadow-panel)]">
+              <LayoutDashboard className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <p className="mt-4 font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--accent-champagne)]">
+              Interactive Event Workspace
+            </p>
+            <h1
+              className="mt-2 text-3xl font-semibold text-[var(--text-primary)] sm:text-4xl"
+              style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+            >
+              No Event Plan Generated Yet
+            </h1>
+            <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-[var(--text-secondary)]">
+              Configure your event brief to launch Mastermind, Workhorse, and Devil&apos;s Advocate
+              and unlock your verified schedule, cent ledger, checklist, and audit register.
+            </p>
+
+            <div className="mt-8 grid gap-3 text-left sm:grid-cols-2">
+              {[
+                { icon: Clock, title: "Conflict-Free Schedule", desc: "Editable timeline with overlap detection" },
+                { icon: Wallet, title: "Cent-Exact Budget", desc: "Interactive allocation & savings tips" },
+                { icon: ClipboardList, title: "Actionable Checklist", desc: "Dependencies, priorities & hold-to-delete" },
+                { icon: ShieldAlert, title: "Risk & Agent Audit", desc: "Deterministic invariants & revision log" },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    className="card-lift flex items-start gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-4"
+                  >
+                    <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-champagne)]" aria-hidden="true" />
+                    <div>
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">{item.title}</p>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{item.desc}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <Link
+              href="/configure"
+              className="btn-primary group mt-8 inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold"
+            >
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              <span>Configure Event</span>
+              <ArrowRight
+                className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-1"
+                aria-hidden="true"
+              />
+            </Link>
+          </div>
+        </SpotlightSurface>
       </div>
     );
   }
@@ -210,7 +251,7 @@ function DashboardInner() {
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Header Banner */}
-      <section className="liquid-glass rounded-2xl p-6">
+      <SpotlightSurface className="liquid-glass rounded-2xl p-6">
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -268,50 +309,71 @@ function DashboardInner() {
                 type="button"
                 aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 ${
+                className={`group inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
                   active
-                    ? "bg-[var(--accent-champagne)] text-[#151413]"
-                    : "border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    ? "bg-[var(--accent-champagne)] text-[#151413] shadow-[var(--shadow-btn-primary)]"
+                    : "border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[var(--text-secondary)] hover:-translate-y-0.5 hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <Icon
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                    active ? "" : "group-hover:scale-110"
+                  }`}
+                  aria-hidden="true"
+                />
                 <span>{tab.label}</span>
               </button>
             );
           })}
         </div>
-      </section>
+      </SpotlightSurface>
 
       {/* Tab Content Panels */}
-      <div role="tabpanel" className="animate-fade-up">
+      <div key={activeTab} role="tabpanel" className="animate-fade-up">
         {activeTab === "overview" && (
           <div className="space-y-6">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="solid-panel rounded-2xl p-5">
-                <p className="text-xs text-[var(--text-secondary)]">Total Budget</p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
-                  {formatCurrency(availableCents, plan.input.currency)}
-                </p>
-              </div>
-              <div className="solid-panel rounded-2xl p-5">
-                <p className="text-xs text-[var(--text-secondary)]">Cost Per Guest</p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-champagne)]">
-                  {formatCurrency(plan.workhorse.costPerGuestCents, plan.input.currency)}
-                </p>
-              </div>
-              <div className="solid-panel rounded-2xl p-5">
-                <p className="text-xs text-[var(--text-secondary)]">Checklist Progress</p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-sage)]">
-                  {plan.workhorse.checklist.filter((c) => c.completed).length} /{" "}
-                  {plan.workhorse.checklist.length}
-                </p>
-              </div>
-              <div className="solid-panel rounded-2xl p-5">
-                <p className="text-xs text-[var(--text-secondary)]">Audit Cycles</p>
-                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
-                  {plan.cyclesRun} / {plan.maxCycles}
-                </p>
-              </div>
+              <RevealSection staggerIndex={0}>
+                <SpotlightSurface className="solid-panel rounded-2xl p-5">
+                  <p className="text-xs text-[var(--text-secondary)]">Total Budget</p>
+                  <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
+                    <AnimatedNumber
+                      value={availableCents}
+                      formatter={(v) => formatCurrency(Math.round(v), plan.input.currency)}
+                    />
+                  </p>
+                </SpotlightSurface>
+              </RevealSection>
+              <RevealSection staggerIndex={1}>
+                <SpotlightSurface className="solid-panel rounded-2xl p-5">
+                  <p className="text-xs text-[var(--text-secondary)]">Cost Per Guest</p>
+                  <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-champagne)]">
+                    <AnimatedNumber
+                      value={plan.workhorse.costPerGuestCents}
+                      formatter={(v) => formatCurrency(Math.round(v), plan.input.currency)}
+                    />
+                  </p>
+                </SpotlightSurface>
+              </RevealSection>
+              <RevealSection staggerIndex={2}>
+                <SpotlightSurface className="solid-panel rounded-2xl p-5">
+                  <p className="text-xs text-[var(--text-secondary)]">Checklist Progress</p>
+                  <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-sage)]">
+                    <AnimatedNumber
+                      value={plan.workhorse.checklist.filter((c) => c.completed).length}
+                    />{" "}
+                    / {plan.workhorse.checklist.length}
+                  </p>
+                </SpotlightSurface>
+              </RevealSection>
+              <RevealSection staggerIndex={3}>
+                <SpotlightSurface className="solid-panel rounded-2xl p-5">
+                  <p className="text-xs text-[var(--text-secondary)]">Audit Cycles</p>
+                  <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
+                    <AnimatedNumber value={plan.cyclesRun} /> / {plan.maxCycles}
+                  </p>
+                </SpotlightSurface>
+              </RevealSection>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
