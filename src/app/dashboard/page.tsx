@@ -1,0 +1,429 @@
+"use client";
+
+import React, { Suspense, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  LayoutDashboard,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { usePlan } from "@/lib/planContext";
+import { formatCurrency, toCents } from "@/lib/currency";
+import { decodeShareToken } from "@/lib/sharePlan";
+import { ShareBloom } from "@/components/ShareBloom";
+import { ScheduleSection } from "@/components/dashboard/ScheduleSection";
+import { BudgetSection } from "@/components/dashboard/BudgetSection";
+import { ChecklistSection } from "@/components/dashboard/ChecklistSection";
+import {
+  AgentAuditSection,
+  RiskAssessmentSection,
+} from "@/components/dashboard/RiskAndAuditSection";
+
+type DashboardTab =
+  | "overview"
+  | "schedule"
+  | "budget"
+  | "checklist"
+  | "risks"
+  | "audit";
+
+const TABS: { id: DashboardTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "schedule", label: "Schedule", icon: Clock },
+  { id: "budget", label: "Budget", icon: Wallet },
+  { id: "checklist", label: "Checklist", icon: ClipboardList },
+  { id: "risks", label: "Risk Assessment", icon: AlertTriangle },
+  { id: "audit", label: "Agent Audit", icon: ShieldAlert },
+];
+
+function DashboardInner() {
+  const searchParams = useSearchParams();
+  const sharedToken = searchParams.get("shared");
+  const {
+    plan,
+    updateBudgetItem,
+    toggleChecklistItem,
+    updateChecklistItem,
+    addChecklistItem,
+    deleteChecklistItem,
+    updateScheduleActivity,
+  } = usePlan();
+
+  const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
+
+  const sharedSnapshot = useMemo(
+    () => (sharedToken ? decodeShareToken(sharedToken) : null),
+    [sharedToken]
+  );
+
+  // Public Shared Read-Only View
+  if (sharedToken) {
+    if (!sharedSnapshot) {
+      return (
+        <div className="mx-auto max-w-xl py-14 text-center">
+          <div className="liquid-glass rounded-3xl p-8">
+            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
+              Invalid Share Link
+            </h1>
+            <p className="mt-2 text-sm text-[var(--text-secondary)]">
+              This shared plan link could not be decoded.
+            </p>
+            <Link
+              href="/configure"
+              className="mt-6 inline-flex rounded-xl bg-[var(--accent-champagne)] px-5 py-2.5 text-sm font-semibold text-[#151413]"
+            >
+              Create Your Own Plan
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6 animate-fade-up">
+        <div className="liquid-glass rounded-2xl p-6">
+          <span className="font-mono text-xs uppercase tracking-[0.16em] text-[var(--accent-champagne)]">
+            Shared Public Plan Snapshot (Private Notes Redacted)
+          </span>
+          <h1
+            className="mt-1 text-3xl font-semibold text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+          >
+            {sharedSnapshot.customEventName || sharedSnapshot.eventType.toUpperCase()} —{" "}
+            {sharedSnapshot.eventDate}
+          </h1>
+          <div className="mt-4 flex flex-wrap gap-4 text-sm text-[var(--text-secondary)]">
+            <span>Guests: {sharedSnapshot.guestCount}</span>
+            <span>
+              Budget: {formatCurrency(toCents(sharedSnapshot.totalBudget), sharedSnapshot.currency)}
+            </span>
+            <span>
+              Cost/Guest: {formatCurrency(sharedSnapshot.costPerGuestCents, sharedSnapshot.currency)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <section className="solid-panel rounded-2xl p-6">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">Schedule</h2>
+            <ul className="mt-4 space-y-3 text-xs">
+              {sharedSnapshot.schedule.map((s, idx) => (
+                <li
+                  key={idx}
+                  className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+                >
+                  <p className="font-mono text-[var(--accent-champagne)]">
+                    {s.startTime} – {s.endTime} · {s.location}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{s.title}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section className="solid-panel rounded-2xl p-6">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">Budget</h2>
+            <ul className="mt-4 space-y-3 text-xs">
+              {sharedSnapshot.budget.map((b, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
+                >
+                  <span className="font-medium text-[var(--text-primary)]">{b.category}</span>
+                  <span className="font-mono text-[var(--accent-champagne)]">
+                    {formatCurrency(b.allocatedCents, sharedSnapshot.currency)} ({b.percentage}%)
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </div>
+    );
+  }
+
+  if (!plan) {
+    return (
+      <div className="mx-auto max-w-2xl py-14 text-center animate-fade-up">
+        <div className="liquid-glass rounded-3xl p-10">
+          <LayoutDashboard
+            className="mx-auto h-10 w-10 text-[var(--accent-champagne)]"
+            aria-hidden="true"
+          />
+          <h1
+            className="mt-4 text-3xl font-semibold text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+          >
+            No Event Plan Generated Yet
+          </h1>
+          <p className="mx-auto mt-3 max-w-md text-sm text-[var(--text-secondary)]">
+            Configure your event brief to launch Mastermind, Workhorse, and Devil&apos;s Advocate.
+          </p>
+          <Link
+            href="/configure"
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[var(--accent-champagne)] px-6 py-3 text-sm font-semibold text-[#151413]"
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+            <span>Configure Event</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const availableCents = toCents(plan.input.totalBudget);
+  const eventTitle =
+    plan.input.eventType === "custom"
+      ? plan.input.customEventName || "Custom Event"
+      : plan.input.eventType.replace("-", " ");
+
+  const verificationBadge =
+    plan.verificationStatus === "verified"
+      ? {
+          label: "Verified & Approved",
+          cls: "border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]",
+        }
+      : plan.verificationStatus === "conditional-warning"
+      ? {
+          label: "Published with Warnings",
+          cls: "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]",
+        }
+      : {
+          label: "Unverified — Fix Required",
+          cls: "border-[var(--accent-red)]/40 bg-[var(--accent-red-soft)] text-[var(--accent-red)]",
+        };
+
+  return (
+    <div className="space-y-6 animate-fade-up">
+      {/* Header Banner */}
+      <section className="liquid-glass rounded-2xl p-6">
+        <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold ${verificationBadge.cls}`}
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {verificationBadge.label}
+              </span>
+              <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                {plan.id} · {plan.executionMode}
+              </span>
+            </div>
+
+            <h1
+              className="mt-2 text-3xl font-semibold capitalize text-[var(--text-primary)] sm:text-4xl"
+              style={{ fontFamily: "var(--font-display), Georgia, serif" }}
+            >
+              {eventTitle} Blueprint
+            </h1>
+
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-[var(--text-secondary)]">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+                {plan.input.eventDate}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+                {plan.input.guestCount.toLocaleString()} guests
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-mono">
+                <Wallet className="h-3.5 w-3.5 text-[var(--accent-champagne)]" aria-hidden="true" />
+                {formatCurrency(availableCents, plan.input.currency)} total ·{" "}
+                {formatCurrency(plan.workhorse.costPerGuestCents, plan.input.currency)}/guest
+              </span>
+            </div>
+          </div>
+
+          <ShareBloom plan={plan} />
+        </div>
+
+        {/* Animated Tabs */}
+        <div
+          role="tablist"
+          aria-label="Event plan sections"
+          className="mt-6 flex flex-wrap gap-1.5 border-t border-[var(--border-subtle)] pt-4"
+        >
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all duration-200 ${
+                  active
+                    ? "bg-[var(--accent-champagne)] text-[#151413]"
+                    : "border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Tab Content Panels */}
+      <div role="tabpanel" className="animate-fade-up">
+        {activeTab === "overview" && (
+          <div className="space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="solid-panel rounded-2xl p-5">
+                <p className="text-xs text-[var(--text-secondary)]">Total Budget</p>
+                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
+                  {formatCurrency(availableCents, plan.input.currency)}
+                </p>
+              </div>
+              <div className="solid-panel rounded-2xl p-5">
+                <p className="text-xs text-[var(--text-secondary)]">Cost Per Guest</p>
+                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-champagne)]">
+                  {formatCurrency(plan.workhorse.costPerGuestCents, plan.input.currency)}
+                </p>
+              </div>
+              <div className="solid-panel rounded-2xl p-5">
+                <p className="text-xs text-[var(--text-secondary)]">Checklist Progress</p>
+                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-sage)]">
+                  {plan.workhorse.checklist.filter((c) => c.completed).length} /{" "}
+                  {plan.workhorse.checklist.length}
+                </p>
+              </div>
+              <div className="solid-panel rounded-2xl p-5">
+                <p className="text-xs text-[var(--text-secondary)]">Audit Cycles</p>
+                <p className="mt-1 font-mono text-2xl font-semibold text-[var(--text-primary)]">
+                  {plan.cyclesRun} / {plan.maxCycles}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-6 lg:grid-cols-2">
+              <section className="solid-panel rounded-2xl p-6 space-y-4">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Mastermind Planning Summary & Assumptions
+                </h2>
+                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                  {plan.mastermind.planningSummary}
+                </p>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-champagne)]">
+                    Explicit Assumptions
+                  </p>
+                  <ul className="mt-2 space-y-1.5 text-xs text-[var(--text-secondary)]">
+                    {plan.mastermind.initialAssumptions.map((a, i) => (
+                      <li key={i} className="flex items-start gap-2">
+                        <CheckCircle2
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-sage)]"
+                          aria-hidden="true"
+                        />
+                        <span>{a}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+
+              <section className="solid-panel rounded-2xl p-6 space-y-4">
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Workhorse Recommendations & Resources
+                </h2>
+                <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
+                  {plan.workhorse.recommendations.map((rec, idx) => (
+                    <li
+                      key={idx}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3"
+                    >
+                      {rec}
+                    </li>
+                  ))}
+                </ul>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-champagne)]">
+                    Core Resource Requirements
+                  </p>
+                  <ul className="mt-2 space-y-1.5 text-xs">
+                    {plan.workhorse.resourceRequirements.map((res, idx) => (
+                      <li
+                        key={idx}
+                        className="flex items-center justify-between text-[var(--text-secondary)]"
+                      >
+                        <span>
+                          {res.item} ({res.quantity})
+                        </span>
+                        <span className="font-mono text-[var(--text-primary)]">
+                          {formatCurrency(res.estimatedCostCents, plan.input.currency)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "schedule" && (
+          <ScheduleSection
+            schedule={plan.workhorse.schedule}
+            conflicts={plan.deterministicChecks.scheduleConflicts}
+            onUpdateActivity={updateScheduleActivity}
+          />
+        )}
+
+        {activeTab === "budget" && (
+          <BudgetSection
+            items={plan.workhorse.budgetBreakdown}
+            totalBudgetCents={availableCents}
+            costPerGuestCents={plan.workhorse.costPerGuestCents}
+            currency={plan.input.currency}
+            alternatives={plan.workhorse.budgetAlternatives}
+            onUpdateBudgetItem={updateBudgetItem}
+          />
+        )}
+
+        {activeTab === "checklist" && (
+          <ChecklistSection
+            items={plan.workhorse.checklist}
+            defaultDueDate={plan.input.eventDate}
+            onToggle={toggleChecklistItem}
+            onUpdate={updateChecklistItem}
+            onAdd={addChecklistItem}
+            onDelete={deleteChecklistItem}
+          />
+        )}
+
+        {activeTab === "risks" && <RiskAssessmentSection plan={plan} />}
+
+        {activeTab === "audit" && <AgentAuditSection plan={plan} />}
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-4">
+          <div className="h-32 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+          <div className="h-64 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+        </div>
+      }
+    >
+      <DashboardInner />
+    </Suspense>
+  );
+}

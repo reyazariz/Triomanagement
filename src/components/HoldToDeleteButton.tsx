@@ -1,0 +1,120 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
+
+interface HoldToDeleteButtonProps {
+  itemLabel: string;
+  onDelete: () => void;
+  holdDurationMs?: number;
+}
+
+/**
+ * Deliberate press-and-hold destructive control with visual progress ring,
+ * premature release cancellation, and an accessible keyboard confirm toggle.
+ */
+export function HoldToDeleteButton({
+  itemLabel,
+  onDelete,
+  holdDurationMs = 1100,
+}: HoldToDeleteButtonProps) {
+  const [progress, setProgress] = useState(0);
+  const [holding, setHolding] = useState(false);
+  const [keyboardConfirmOpen, setKeyboardConfirmOpen] = useState(false);
+
+  const rafRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+
+  const cancelHold = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setHolding(false);
+    setProgress(0);
+  }, []);
+
+  const startHold = useCallback(() => {
+    if (holding) return;
+    setHolding(true);
+    setKeyboardConfirmOpen(false);
+    startTimeRef.current = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTimeRef.current;
+      const pct = Math.min(100, (elapsed / holdDurationMs) * 100);
+      setProgress(pct);
+      if (pct >= 100) {
+        cancelHold();
+        onDelete();
+        return;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  }, [cancelHold, holdDurationMs, holding, onDelete]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  return (
+    <div className="relative inline-flex items-center gap-2">
+      <button
+        type="button"
+        onPointerDown={startHold}
+        onPointerUp={cancelHold}
+        onPointerLeave={cancelHold}
+        onPointerCancel={cancelHold}
+        onKeyDown={(e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            setKeyboardConfirmOpen((v) => !v);
+          }
+        }}
+        aria-label={`Hold to delete ${itemLabel}, or press Enter for keyboard confirmation`}
+        className="relative inline-flex select-none items-center gap-1.5 overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--accent-red)] transition hover:border-[var(--accent-red)]/50"
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent-red-soft)] transition-none"
+          style={{ width: `${progress}%` }}
+        />
+        <Trash2 className="relative z-10 h-3.5 w-3.5" aria-hidden="true" />
+        <span className="relative z-10">
+          {holding ? `Hold… ${Math.round(progress)}%` : "Hold to delete"}
+        </span>
+      </button>
+
+      {keyboardConfirmOpen && (
+        <div
+          role="group"
+          aria-label={`Confirm deletion of ${itemLabel}`}
+          className="flex items-center gap-1.5 rounded-lg border border-[var(--accent-red)]/40 bg-[var(--bg-elevated)] px-2 py-1 text-xs"
+        >
+          <span className="text-[var(--text-secondary)]">Remove?</span>
+          <button
+            type="button"
+            onClick={() => {
+              setKeyboardConfirmOpen(false);
+              onDelete();
+            }}
+            className="rounded bg-[var(--accent-red)] px-2 py-0.5 font-medium text-[#FAF7F2]"
+          >
+            Confirm
+          </button>
+          <button
+            type="button"
+            onClick={() => setKeyboardConfirmOpen(false)}
+            className="rounded px-1.5 py-0.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
