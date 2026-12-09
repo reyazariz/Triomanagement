@@ -341,13 +341,18 @@ export function runDeterministicValidation(
     errors.push(dateCheck.error ?? "Invalid event date.");
   }
 
-  // Check 7: Checklist meaningful descriptions
+  // Check 7: Checklist meaningful descriptions & minimum coverage
   const invalidChecklistItems = workhorse.checklist.filter(
     (item) => item.title.trim().length < 3 || item.description.trim().length < 10
   );
   if (invalidChecklistItems.length > 0) {
     errors.push(
       `${invalidChecklistItems.length} checklist item(s) lack a meaningful title or description.`
+    );
+  }
+  if (workhorse.checklist.length < 4) {
+    errors.push(
+      `Checklist must contain at least 4 actionable items (currently ${workhorse.checklist.length}).`
     );
   }
 
@@ -424,9 +429,11 @@ export function runDeterministicValidation(
       label: "Checklist items have meaningful descriptions",
       passed: invalidChecklistItems.length === 0 && workhorse.checklist.length >= 4,
       details:
-        invalidChecklistItems.length === 0
-          ? `${workhorse.checklist.length} actionable checklist items verified.`
-          : "Checklist contains incomplete descriptions.",
+        invalidChecklistItems.length > 0
+          ? "Checklist contains incomplete descriptions."
+          : workhorse.checklist.length < 4
+          ? `Checklist has only ${workhorse.checklist.length} item(s); minimum 4 required.`
+          : `${workhorse.checklist.length} actionable checklist items verified.`,
     },
     {
       id: "assumptions-and-cost-visibility",

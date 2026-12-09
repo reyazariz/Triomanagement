@@ -96,6 +96,7 @@ Open `http://localhost:3000` in your browser.
 | `GEMINI_API_KEY` | No | — | Server-side Google Gemini API key. Never exposed to the browser. If omitted or unavailable, TRIAD uses its deterministic engine and discloses `executionMode: "deterministic-fallback"`. |
 | `GEMINI_MODEL` | No | `gemini-2.5-flash` | Gemini model ID used by server-side agents. |
 | `NEXT_PUBLIC_DEFAULT_CURRENCY` | No | `USD` | Default display currency option. |
+| `TRUST_PROXY_HEADERS` | No | `false` | Set to `true` only behind a trusted reverse proxy that overwrites forwarding headers; when `false`, `X-Forwarded-For` is ignored to prevent rate-limit spoofing. |
 
 ---
 
@@ -133,6 +134,7 @@ All exact system and user prompt templates used by Mastermind, Workhorse, and De
 
 ## Known Limitations
 
+- **Single-Instance Rate Limiting**: `SlidingWindowRateLimiter` (`src/lib/rateLimit.ts`) operates in Node process memory as a single-instance / development limiter. Multi-instance or serverless deployments require an external/edge rate limiter at the ingress layer.
 - **Client-Side Persistence**: Generated plans are stored in browser `localStorage` and shareable links encode a sanitized JSON snapshot in the URL query parameter rather than using a remote database.
 - **Single-Day Schedule Format**: The chronological schedule models a single event day (`HH:MM` 24-hour intervals); multi-day conferences are represented through pre-event milestone phases plus a primary event-day run-of-show.
 - **Live Gemini Latency**: Enabling `GEMINI_API_KEY` introduces external model latency (22s per-agent timeout guard), after which individual failed calls fall back transparently to the deterministic engine.

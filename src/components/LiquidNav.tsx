@@ -108,6 +108,8 @@ export function LiquidNav() {
                     className={`h-1.5 w-1.5 rounded-full ${
                       plan.verificationStatus === "verified"
                         ? "bg-[var(--accent-sage)]"
+                        : plan.verificationStatus === "unverified"
+                        ? "bg-[var(--accent-red)]"
                         : "bg-[var(--accent-champagne)]"
                     }`}
                     aria-hidden="true"

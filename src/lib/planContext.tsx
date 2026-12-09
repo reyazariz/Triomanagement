@@ -16,12 +16,16 @@ import {
   ScheduleActivity,
   VerifiedEventPlan,
 } from "./schemas";
-import { toCents, calculateCostPerGuestCents } from "./currency";
+import { toCents } from "./currency";
 import { readNdjsonPlanStream } from "./ndjsonStream";
 import {
-  runDeterministicValidation,
-  timeToMinutes,
-} from "./validation";
+  applyBudgetEdit,
+  applyChecklistAdd,
+  applyChecklistDelete,
+  applyChecklistToggle,
+  applyChecklistUpdate,
+  applyScheduleEdit,
+} from "./planMutations";
 
 export type AgentKey = "mastermind" | "workhorse" | "devils-advocate";
 
@@ -304,132 +308,100 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     (id: string, allocatedCents: number, estimatedCents?: number) => {
       setPlan((prev) => {
         if (!prev) return prev;
-        const safeAllocated = Math.max(0, Math.round(allocatedCents));
+        const next = applyBudgetEdit(prev, id, allocatedCents, estimatedCents);
         const availableCents = toCents(prev.input.totalBudget);
-        const updatedBreakdown = prev.workhorse.budgetBreakdown.map((item) => {
-          if (item.id !== id) return item;
-          const nextEstimated =
-            estimatedCents !== undefined ? Math.max(0, Math.round(estimatedCents)) : item.estimatedCents;
-          return {
-            ...item,
-            allocatedCents: safeAllocated,
-            estimatedCents: nextEstimated,
-            percentage:
-              availableCents > 0
-                ? Math.round((safeAllocated / availableCents) * 1000) / 10
-                : 0,
-          };
-        });
-
-        const totalAllocated = updatedBreakdown.reduce((s, b) => s + b.allocatedCents, 0);
-        const totalEstimated = updatedBreakdown.reduce((s, b) => s + b.estimatedCents, 0);
-        const allocatedOver = totalAllocated > availableCents;
-        const estimatedOver = totalEstimated > availableCents;
-
-        if (allocatedOver || estimatedOver) {
+        const { allocatedCents: alloc, estimatedCents: est } =
+          next.deterministicChecks.budgetSummary;
+        if (alloc > availableCents || est > availableCents) {
           pushToast({
             type: "warning",
             title: "Budget ceiling exceeded",
-            description: allocatedOver
-              ? "Allocated total exceeds your configured event budget."
-              : "Estimated expenses exceed your configured event budget.",
+            description:
+              alloc > availableCents
+                ? "Allocated total exceeds your configured event budget."
+                : "Estimated expenses exceed your configured event budget.",
+          });
+        } else if (prev.verificationStatus === "verified") {
+          pushToast({
+            type: "info",
+            title: "Plan edited — needs re-audit",
+            description: "Budget changes invalidated the prior Devil's Advocate approval.",
           });
         }
-
-        const nextCostPerGuest = calculateCostPerGuestCents(
-          totalAllocated,
-          prev.input.guestCount
-        );
-        const nextWorkhorse = {
-          ...prev.workhorse,
-          budgetBreakdown: updatedBreakdown,
-          costPerGuestCents: nextCostPerGuest,
-        };
-        const nextChecks = runDeterministicValidation(
-          prev.input,
-          prev.mastermind,
-          nextWorkhorse
-        );
-        const nextStatus: VerifiedEventPlan["verificationStatus"] = !nextChecks.passed
-          ? "unverified"
-          : prev.audit.verdict === "APPROVED"
-          ? "verified"
-          : "conditional-warning";
-
-        return {
-          ...prev,
-          verificationStatus: nextStatus,
-          workhorse: nextWorkhorse,
-          deterministicChecks: nextChecks,
-        };
+        return next;
       });
     },
     [pushToast]
   );
 
   const toggleChecklistItem = useCallback((id: string) => {
-    setPlan((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        workhorse: {
-          ...prev.workhorse,
-          checklist: prev.workhorse.checklist.map((item) =>
-            item.id === id ? { ...item, completed: !item.completed } : item
-          ),
-        },
-      };
-    });
+    setPlan((prev) => (prev ? applyChecklistToggle(prev, id) : prev));
   }, []);
 
-  const updateChecklistItem = useCallback((id: string, patch: Partial<ChecklistItem>) => {
-    setPlan((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        workhorse: {
-          ...prev.workhorse,
-          checklist: prev.workhorse.checklist.map((item) =>
-            item.id === id ? { ...item, ...patch } : item
-          ),
-        },
-      };
-    });
-  }, []);
+  const updateChecklistItem = useCallback(
+    (id: string, patch: Partial<ChecklistItem>) => {
+      setPlan((prev) => {
+        if (!prev) return prev;
+        const next = applyChecklistUpdate(prev, id, patch);
+        if (!next.deterministicChecks.passed) {
+          pushToast({
+            type: "warning",
+            title: "Checklist validation issue",
+            description:
+              next.deterministicChecks.errors[0] ??
+              "Checklist edit violated deterministic checks.",
+          });
+        } else if (prev.verificationStatus === "verified") {
+          pushToast({
+            type: "info",
+            title: "Plan edited — needs re-audit",
+            description: "Checklist changes invalidated the prior Devil's Advocate approval.",
+          });
+        }
+        return next;
+      });
+    },
+    [pushToast]
+  );
 
-  const addChecklistItem = useCallback((item: Omit<ChecklistItem, "id">) => {
-    setPlan((prev) => {
-      if (!prev) return prev;
-      const newItem: ChecklistItem = {
-        ...item,
-        id: `C-${Date.now().toString(36)}`,
-      };
-      return {
-        ...prev,
-        workhorse: {
-          ...prev.workhorse,
-          checklist: [...prev.workhorse.checklist, newItem],
-        },
-      };
-    });
-  }, []);
+  const addChecklistItem = useCallback(
+    (item: Omit<ChecklistItem, "id">) => {
+      setPlan((prev) => {
+        if (!prev) return prev;
+        const next = applyChecklistAdd(prev, item);
+        if (prev.verificationStatus === "verified") {
+          pushToast({
+            type: "info",
+            title: "Plan edited — needs re-audit",
+            description: "Adding a task invalidated the prior Devil's Advocate approval.",
+          });
+        }
+        return next;
+      });
+    },
+    [pushToast]
+  );
 
   const deleteChecklistItem = useCallback(
     (id: string) => {
       setPlan((prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          workhorse: {
-            ...prev.workhorse,
-            checklist: prev.workhorse.checklist.filter((item) => item.id !== id),
-          },
-        };
-      });
-      pushToast({
-        type: "info",
-        title: "Task removed",
-        description: "Checklist updated after hold-to-delete confirmation.",
+        const next = applyChecklistDelete(prev, id);
+        if (!next.deterministicChecks.passed) {
+          pushToast({
+            type: "warning",
+            title: "Checklist below minimum requirements",
+            description:
+              next.deterministicChecks.errors[0] ?? "Verification checks failed after deletion.",
+          });
+        } else {
+          pushToast({
+            type: "info",
+            title: "Task removed — needs re-audit",
+            description: "Checklist updated after hold-to-delete confirmation.",
+          });
+        }
+        return next;
       });
     },
     [pushToast]
@@ -439,47 +411,21 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     (id: string, patch: Partial<ScheduleActivity>) => {
       setPlan((prev) => {
         if (!prev) return prev;
-        const nextSchedule = prev.workhorse.schedule.map((act) => {
-          if (act.id !== id) return act;
-          const updated = { ...act, ...patch };
-          const s = timeToMinutes(updated.startTime);
-          const e = timeToMinutes(updated.endTime);
-          if (s >= 0 && e > s) {
-            updated.durationMinutes = e - s;
-          }
-          return updated;
-        });
-
-        const nextWorkhorse = {
-          ...prev.workhorse,
-          schedule: nextSchedule,
-        };
-        const nextChecks = runDeterministicValidation(
-          prev.input,
-          prev.mastermind,
-          nextWorkhorse
-        );
-
-        if (nextChecks.scheduleConflicts.length > 0) {
+        const next = applyScheduleEdit(prev, id, patch);
+        if (next.deterministicChecks.scheduleConflicts.length > 0) {
           pushToast({
             type: "warning",
             title: "Schedule conflict detected",
-            description: `${nextChecks.scheduleConflicts[0].activityA} overlaps ${nextChecks.scheduleConflicts[0].activityB} (${nextChecks.scheduleConflicts[0].overlapWindow}).`,
+            description: `${next.deterministicChecks.scheduleConflicts[0].activityA} overlaps ${next.deterministicChecks.scheduleConflicts[0].activityB} (${next.deterministicChecks.scheduleConflicts[0].overlapWindow}).`,
+          });
+        } else if (prev.verificationStatus === "verified") {
+          pushToast({
+            type: "info",
+            title: "Plan edited — needs re-audit",
+            description: "Schedule changes invalidated the prior Devil's Advocate approval.",
           });
         }
-
-        const nextStatus: VerifiedEventPlan["verificationStatus"] = !nextChecks.passed
-          ? "unverified"
-          : prev.audit.verdict === "APPROVED"
-          ? "verified"
-          : "conditional-warning";
-
-        return {
-          ...prev,
-          verificationStatus: nextStatus,
-          workhorse: nextWorkhorse,
-          deterministicChecks: nextChecks,
-        };
+        return next;
       });
     },
     [pushToast]

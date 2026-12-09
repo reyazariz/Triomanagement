@@ -278,13 +278,23 @@ export interface RevisionCycleRecord {
   };
 }
 
+export const VerificationStatusSchema = z.enum([
+  "verified",
+  "needs-re-audit",
+  "conditional-warning",
+  "unverified",
+]);
+export type VerificationStatus = z.infer<typeof VerificationStatusSchema>;
+
 export interface VerifiedEventPlan {
   id: string;
   input: EventInput;
   generatedAt: string;
   executionMode: "gemini" | "hybrid" | "deterministic-fallback";
   fallbackReason?: string;
-  verificationStatus: "verified" | "conditional-warning" | "unverified";
+  verificationStatus: VerificationStatus;
+  editedAt?: string;
+  editedAreas?: ("budget" | "schedule" | "checklist")[];
   cyclesRun: number;
   maxCycles: number;
   mastermind: MastermindOutput;

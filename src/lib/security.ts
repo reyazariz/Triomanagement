@@ -15,10 +15,6 @@ export const PlanRequestPayloadSchema = EventInputSchema.and(
     .strict()
 );
 
-/**
- * Note: EventInputSchema uses .superRefine(), so we validate strict keys
- * explicitly on raw plain objects before EventInput validation.
- */
 const ALLOWED_PLAN_KEYS = new Set([
   "eventType",
   "customEventName",
@@ -70,8 +66,9 @@ export function validatePlanRequestShape(
 }
 
 /**
- * Reads and parses a bounded JSON request body, guarding against oversized payloads
- * via both Content-Length pre-check and actual byte-length enforcement.
+ * Incrementally reads and parses a bounded JSON request body from req.body
+ * without buffering unbounded payloads into memory. Cancels the stream reader
+ * immediately if total bytes exceed `maxBytes`.
  */
 export async function readBoundedJsonRequest(
   req: Request,
@@ -93,6 +90,9 @@ export async function readBoundedJsonRequest(
   if (contentLengthHeader) {
     const declaredLength = Number(contentLengthHeader);
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      if (req.body) {
+        await req.body.cancel().catch(() => {});
+      }
       return {
         ok: false,
         status: 413,
@@ -101,23 +101,78 @@ export async function readBoundedJsonRequest(
     }
   }
 
-  let rawText: string;
+  if (!req.body) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Request body cannot be empty.",
+    };
+  }
+
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  let exceeded = false;
+
   try {
-    rawText = await req.text();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        exceeded = true;
+        await reader.cancel("Payload size limit exceeded").catch(() => {});
+        return {
+          ok: false,
+          status: 413,
+          error: `Request payload exceeds maximum allowed size of ${maxBytes} bytes.`,
+        };
+      }
+
+      chunks.push(value);
+    }
   } catch {
+    if (!exceeded) {
+      await reader.cancel().catch(() => {});
+    }
     return {
       ok: false,
       status: 400,
       error: "Unable to read request body.",
     };
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Lock already released
+    }
   }
 
-  const byteLength = new TextEncoder().encode(rawText).byteLength;
-  if (byteLength > maxBytes) {
+  if (totalBytes === 0) {
     return {
       ok: false,
-      status: 413,
-      error: `Request payload exceeds maximum allowed size of ${maxBytes} bytes.`,
+      status: 400,
+      error: "Request body cannot be empty.",
+    };
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  let rawText: string;
+  try {
+    rawText = new TextDecoder("utf-8", { fatal: true }).decode(combined);
+  } catch {
+    return {
+      ok: false,
+      status: 400,
+      error: "Request body contains invalid UTF-8 bytes.",
     };
   }
 

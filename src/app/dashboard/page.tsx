@@ -192,9 +192,14 @@ function DashboardInner() {
           label: "Verified & Approved",
           cls: "border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]",
         }
+      : plan.verificationStatus === "needs-re-audit"
+      ? {
+          label: "Needs Re-Audit (Edited)",
+          cls: "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]",
+        }
       : plan.verificationStatus === "conditional-warning"
       ? {
-          label: "Published with Warnings",
+          label: "Conditional Warning",
           cls: "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]",
         }
       : {

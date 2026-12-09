@@ -67,6 +67,27 @@ export function RiskAssessmentSection({ plan }: { plan: VerifiedEventPlan }) {
 export function AgentAuditSection({ plan }: { plan: VerifiedEventPlan }) {
   return (
     <div className="space-y-6">
+      {plan.verificationStatus === "needs-re-audit" && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] p-4 text-xs text-[var(--accent-champagne)]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">
+              Plan Edited — Re-Audit Required
+              {plan.editedAreas && plan.editedAreas.length > 0
+                ? ` (${plan.editedAreas.join(", ")})`
+                : ""}
+            </p>
+            <p className="mt-0.5 text-[var(--text-primary)]">
+              Deterministic checks were recalculated after your edits, but the prior Devil&apos;s
+              Advocate approval below is invalidated until you re-run orchestration from Configure.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Deterministic Invariants Matrix */}
       <section className="solid-panel rounded-2xl p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

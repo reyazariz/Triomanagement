@@ -71,6 +71,7 @@ export async function POST(req: NextRequest) {
           "Retry-After": String(rate.retryAfterSeconds),
           "X-RateLimit-Limit": String(rate.limit),
           "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Strategy": rate.strategy,
         },
       }
     );
@@ -92,6 +93,7 @@ export async function POST(req: NextRequest) {
           headers: {
             "X-RateLimit-Limit": String(rate.limit),
             "X-RateLimit-Remaining": String(rate.remaining),
+            "X-RateLimit-Strategy": rate.strategy,
           },
         }
       );
@@ -169,6 +171,7 @@ export async function POST(req: NextRequest) {
       "X-Content-Type-Options": "nosniff",
       "X-RateLimit-Limit": String(rate.limit),
       "X-RateLimit-Remaining": String(rate.remaining),
+      "X-RateLimit-Strategy": rate.strategy,
     },
   });
 }
