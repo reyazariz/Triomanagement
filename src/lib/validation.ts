@@ -8,9 +8,12 @@ import {
   WorkhorseOutput,
 } from "./schemas";
 
+export const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export const ISO_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /** Parses HH:MM into minutes from midnight (0..1439). */
 export function timeToMinutes(hhmm: string): number {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
+  const match = HHMM_REGEX.exec(hhmm);
   if (!match) return -1;
   return Number(match[1]) * 60 + Number(match[2]);
 }
@@ -149,8 +152,8 @@ export function detectScheduleConflicts(schedule: ScheduleActivity[]): {
 }
 
 /** Validates calendar correctness of YYYY-MM-DD without constraining to future-only. */
-function isValidCalendarDate(dateStr: string): boolean {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+export function isValidCalendarDate(dateStr: string): boolean {
+  const match = ISO_DATE_REGEX.exec(dateStr);
   if (!match) return false;
   const year = Number(match[1]);
   const month = Number(match[2]);

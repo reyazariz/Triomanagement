@@ -1,19 +1,4 @@
-import { z } from "zod";
-import { EventInputSchema } from "./schemas";
-
 export const MAX_PLAN_REQUEST_BYTES = 16 * 1024; // 16 KB strict payload ceiling
-
-/**
- * Strict top-level request schema rejecting unexpected properties
- * and non-boolean forceDeterministic values.
- */
-export const PlanRequestPayloadSchema = EventInputSchema.and(
-  z
-    .object({
-      forceDeterministic: z.boolean().optional(),
-    })
-    .strict()
-);
 
 const ALLOWED_PLAN_KEYS = new Set([
   "eventType",

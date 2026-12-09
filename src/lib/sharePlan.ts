@@ -5,11 +5,10 @@ import {
   VerificationStatusSchema,
   VerifiedEventPlan,
 } from "./schemas";
+import { HHMM_REGEX, isValidCalendarDate, ISO_DATE_REGEX } from "./validation";
 
 export const MAX_SHARE_TOKEN_LENGTH = 16_384;
 
-const HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
-const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const BASE64URL_REGEX = /^[A-Za-z0-9_-]+$/;
 
 export const PublicShareScheduleItemSchema = z
@@ -46,13 +45,7 @@ export const PublicShareSnapshotSchema = z
   })
   .strict()
   .superRefine((data, ctx) => {
-    const [y, m, d] = data.eventDate.split("-").map(Number);
-    const parsed = new Date(Date.UTC(y, m - 1, d));
-    if (
-      parsed.getUTCFullYear() !== y ||
-      parsed.getUTCMonth() !== m - 1 ||
-      parsed.getUTCDate() !== d
-    ) {
+    if (!isValidCalendarDate(data.eventDate)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["eventDate"],

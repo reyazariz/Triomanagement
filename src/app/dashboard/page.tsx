@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -17,7 +18,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { usePlan } from "@/lib/planContext";
+import { usePlanData } from "@/lib/planContext";
 import { formatCurrency, toCents } from "@/lib/currency";
 import { decodeShareToken } from "@/lib/sharePlan";
 import { ShareBloom } from "@/components/ShareBloom";
@@ -27,13 +28,42 @@ import {
   RevealSection,
   SpotlightSurface,
 } from "@/components/MotionPrimitives";
-import { ScheduleSection } from "@/components/dashboard/ScheduleSection";
-import { BudgetSection } from "@/components/dashboard/BudgetSection";
-import { ChecklistSection } from "@/components/dashboard/ChecklistSection";
-import {
-  AgentAuditSection,
-  RiskAssessmentSection,
-} from "@/components/dashboard/RiskAndAuditSection";
+
+function TabSkeleton() {
+  return (
+    <div className="space-y-4">
+      <div className="h-28 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+      <div className="h-56 animate-pulse rounded-2xl bg-[var(--bg-surface)]" />
+    </div>
+  );
+}
+
+const ScheduleSection = dynamic(
+  () => import("@/components/dashboard/ScheduleSection").then((m) => m.ScheduleSection),
+  { loading: TabSkeleton }
+);
+const BudgetSection = dynamic(
+  () => import("@/components/dashboard/BudgetSection").then((m) => m.BudgetSection),
+  { loading: TabSkeleton }
+);
+const ChecklistSection = dynamic(
+  () => import("@/components/dashboard/ChecklistSection").then((m) => m.ChecklistSection),
+  { loading: TabSkeleton }
+);
+const RiskAssessmentSection = dynamic(
+  () =>
+    import("@/components/dashboard/RiskAndAuditSection").then(
+      (m) => m.RiskAssessmentSection
+    ),
+  { loading: TabSkeleton }
+);
+const AgentAuditSection = dynamic(
+  () =>
+    import("@/components/dashboard/RiskAndAuditSection").then(
+      (m) => m.AgentAuditSection
+    ),
+  { loading: TabSkeleton }
+);
 
 type DashboardTab =
   | "overview"
@@ -63,13 +93,21 @@ function DashboardInner() {
     addChecklistItem,
     deleteChecklistItem,
     updateScheduleActivity,
-  } = usePlan();
+  } = usePlanData();
 
   const [activeTab, setActiveTab] = useState<DashboardTab>("overview");
 
   const sharedSnapshot = useMemo(
     () => (sharedToken ? decodeShareToken(sharedToken) : null),
     [sharedToken]
+  );
+
+  const completedChecklistCount = useMemo(
+    () =>
+      plan
+        ? plan.workhorse.checklist.filter((c) => c.completed).length
+        : 0,
+    [plan]
   );
 
   // Public Shared Read-Only View
@@ -123,9 +161,9 @@ function DashboardInner() {
           <section className="solid-panel rounded-2xl p-6">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">Schedule</h2>
             <ul className="mt-4 space-y-3 text-xs">
-              {sharedSnapshot.schedule.map((s, idx) => (
+              {sharedSnapshot.schedule.map((s) => (
                 <li
-                  key={idx}
+                  key={`${s.startTime}-${s.endTime}-${s.title}`}
                   className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
                 >
                   <p className="font-mono text-[var(--accent-champagne)]">
@@ -140,9 +178,9 @@ function DashboardInner() {
           <section className="solid-panel rounded-2xl p-6">
             <h2 className="text-base font-semibold text-[var(--text-primary)]">Budget</h2>
             <ul className="mt-4 space-y-3 text-xs">
-              {sharedSnapshot.budget.map((b, idx) => (
+              {sharedSnapshot.budget.map((b) => (
                 <li
-                  key={idx}
+                  key={b.category}
                   className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3"
                 >
                   <span className="font-medium text-[var(--text-primary)]">{b.category}</span>
@@ -359,10 +397,8 @@ function DashboardInner() {
                 <SpotlightSurface className="solid-panel rounded-2xl p-5">
                   <p className="text-xs text-[var(--text-secondary)]">Checklist Progress</p>
                   <p className="mt-1 font-mono text-2xl font-semibold text-[var(--accent-sage)]">
-                    <AnimatedNumber
-                      value={plan.workhorse.checklist.filter((c) => c.completed).length}
-                    />{" "}
-                    / {plan.workhorse.checklist.length}
+                    <AnimatedNumber value={completedChecklistCount} /> /{" "}
+                    {plan.workhorse.checklist.length}
                   </p>
                 </SpotlightSurface>
               </RevealSection>
@@ -389,8 +425,8 @@ function DashboardInner() {
                     Explicit Assumptions
                   </p>
                   <ul className="mt-2 space-y-1.5 text-xs text-[var(--text-secondary)]">
-                    {plan.mastermind.initialAssumptions.map((a, i) => (
-                      <li key={i} className="flex items-start gap-2">
+                    {plan.mastermind.initialAssumptions.map((a) => (
+                      <li key={a} className="flex items-start gap-2">
                         <CheckCircle2
                           className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent-sage)]"
                           aria-hidden="true"
@@ -407,9 +443,9 @@ function DashboardInner() {
                   Workhorse Recommendations & Resources
                 </h2>
                 <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
-                  {plan.workhorse.recommendations.map((rec, idx) => (
+                  {plan.workhorse.recommendations.map((rec) => (
                     <li
-                      key={idx}
+                      key={rec}
                       className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3"
                     >
                       {rec}
@@ -422,9 +458,9 @@ function DashboardInner() {
                     Core Resource Requirements
                   </p>
                   <ul className="mt-2 space-y-1.5 text-xs">
-                    {plan.workhorse.resourceRequirements.map((res, idx) => (
+                    {plan.workhorse.resourceRequirements.map((res) => (
                       <li
-                        key={idx}
+                        key={`${res.category}-${res.item}`}
                         className="flex items-center justify-between text-[var(--text-secondary)]"
                       >
                         <span>

@@ -14,7 +14,7 @@ import {
   X,
   ChevronRight,
 } from "lucide-react";
-import { usePlan } from "@/lib/planContext";
+import { usePlanData, usePlanExecution, useTheme } from "@/lib/planContext";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview", icon: Compass },
@@ -25,7 +25,9 @@ const NAV_ITEMS = [
 
 export function LiquidNav() {
   const pathname = usePathname();
-  const { theme, toggleTheme, isExecuting, plan } = usePlan();
+  const { theme, toggleTheme } = useTheme();
+  const { isExecuting } = usePlanExecution();
+  const { plan } = usePlanData();
   const [expanded, setExpanded] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);

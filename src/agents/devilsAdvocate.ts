@@ -11,17 +11,13 @@ import {
 } from "@/lib/schemas";
 import { timeToMinutes } from "@/lib/validation";
 import { EVENT_BLUEPRINTS } from "./eventTemplates";
-import { callGeminiStructured, isGeminiConfigured } from "./geminiClient";
+import { AgentExecutionResult, executeAgentWithFallback } from "./agentRunner";
 import {
   buildDevilsAdvocateUserPrompt,
   DEVILS_ADVOCATE_SYSTEM_PROMPT,
 } from "./prompts";
 
-export interface DevilsAdvocateRunResult {
-  output: DevilsAdvocateOutput;
-  source: "gemini" | "deterministic-fallback";
-  fallbackReason?: string;
-}
+export type DevilsAdvocateRunResult = AgentExecutionResult<DevilsAdvocateOutput>;
 
 /**
  * Deterministic adversarial auditor for Agent 03 — Devil's Advocate.
@@ -226,26 +222,21 @@ export async function runDevilsAdvocateAgent(options: {
     signal,
   } = options;
 
-  if (!forceDeterministic && isGeminiConfigured()) {
-    const userPrompt = buildDevilsAdvocateUserPrompt(
+  return executeAgentWithFallback({
+    systemPrompt: DEVILS_ADVOCATE_SYSTEM_PROMPT,
+    userPrompt: buildDevilsAdvocateUserPrompt(
       input,
       daysUntilEvent,
       mastermind,
       workhorse,
       deterministicChecks,
       cycleNumber
-    );
-    const geminiResult = await callGeminiStructured({
-      systemPrompt: DEVILS_ADVOCATE_SYSTEM_PROMPT,
-      userPrompt,
-      schema: DevilsAdvocateOutputSchema,
-      temperature: 0.2,
-      signal,
-    });
-
-    if (geminiResult.ok) {
-      let output = geminiResult.data;
-      // Enforce safety gate: AI cannot approve a plan that failed deterministic checks
+    ),
+    schema: DevilsAdvocateOutputSchema,
+    temperature: 0.2,
+    forceDeterministic,
+    signal,
+    onGeminiSuccess: (output) => {
       if (!deterministicChecks.passed && output.verdict === "APPROVED") {
         const deterministicAudit = runDevilsAdvocateDeterministic(
           input,
@@ -255,9 +246,9 @@ export async function runDevilsAdvocateAgent(options: {
           deterministicChecks,
           cycleNumber
         );
-        output = {
+        return {
           ...output,
-          verdict: "REJECTED",
+          verdict: "REJECTED" as const,
           issues: [...deterministicAudit.issues, ...output.issues],
           correctionRequests: [
             ...deterministicAudit.correctionRequests,
@@ -266,20 +257,10 @@ export async function runDevilsAdvocateAgent(options: {
           verificationReport: deterministicAudit.verificationReport,
         };
       }
-      return {
-        output,
-        source: "gemini",
-      };
-    }
-
-    if (geminiResult.aborted) {
-      const abortErr = new Error(geminiResult.reason);
-      abortErr.name = "AbortError";
-      throw abortErr;
-    }
-
-    return {
-      output: runDevilsAdvocateDeterministic(
+      return output;
+    },
+    runFallback: () =>
+      runDevilsAdvocateDeterministic(
         input,
         daysUntilEvent,
         mastermind,
@@ -287,23 +268,5 @@ export async function runDevilsAdvocateAgent(options: {
         deterministicChecks,
         cycleNumber
       ),
-      source: "deterministic-fallback",
-      fallbackReason: geminiResult.reason,
-    };
-  }
-
-  return {
-    output: runDevilsAdvocateDeterministic(
-      input,
-      daysUntilEvent,
-      mastermind,
-      workhorse,
-      deterministicChecks,
-      cycleNumber
-    ),
-    source: "deterministic-fallback",
-    fallbackReason: forceDeterministic
-      ? "Deterministic mode selected."
-      : "GEMINI_API_KEY not configured on server.",
-  };
+  });
 }

@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,6 +27,7 @@ import {
   applyChecklistUpdate,
   applyScheduleEdit,
 } from "./planMutations";
+import { loadStoredEventInput, loadStoredVerifiedPlan } from "./storage";
 
 export type AgentKey = "mastermind" | "workhorse" | "devils-advocate";
 
@@ -42,10 +44,18 @@ export interface ToastMessage {
   description?: string;
 }
 
-interface PlanContextValue {
-  draftInput: EventInput;
-  setDraftInput: React.Dispatch<React.SetStateAction<EventInput>>;
-  plan: VerifiedEventPlan | null;
+interface ThemeContextValue {
+  theme: "dark" | "light";
+  toggleTheme: () => void;
+}
+
+interface ToastContextValue {
+  toasts: ToastMessage[];
+  pushToast: (toast: Omit<ToastMessage, "id">) => void;
+  dismissToast: (id: string) => void;
+}
+
+interface ExecutionContextValue {
   isExecuting: boolean;
   executionError: string | null;
   progressPercent: number;
@@ -53,19 +63,28 @@ interface PlanContextValue {
   liveLogs: AgentActivityEntry[];
   liveCycles: RevisionCycleRecord[];
   agentStates: Record<AgentKey, AgentLiveState>;
-  startPlanning: (input: EventInput, forceDeterministic?: boolean) => Promise<VerifiedEventPlan | null>;
+  startPlanning: (
+    input: EventInput,
+    forceDeterministic?: boolean
+  ) => Promise<VerifiedEventPlan | null>;
+}
+
+interface PlanDataContextValue {
+  draftInput: EventInput;
+  setDraftInput: React.Dispatch<React.SetStateAction<EventInput>>;
+  plan: VerifiedEventPlan | null;
   updateBudgetItem: (id: string, allocatedCents: number, estimatedCents?: number) => void;
   toggleChecklistItem: (id: string) => void;
   updateChecklistItem: (id: string, patch: Partial<ChecklistItem>) => void;
   addChecklistItem: (item: Omit<ChecklistItem, "id">) => void;
   deleteChecklistItem: (id: string) => void;
   updateScheduleActivity: (id: string, patch: Partial<ScheduleActivity>) => void;
-  toasts: ToastMessage[];
-  pushToast: (toast: Omit<ToastMessage, "id">) => void;
-  dismissToast: (id: string) => void;
-  theme: "dark" | "light";
-  toggleTheme: () => void;
 }
+
+export type PlanContextValue = ThemeContextValue &
+  ToastContextValue &
+  ExecutionContextValue &
+  PlanDataContextValue;
 
 const STORAGE_PLAN_KEY = "triad_verified_plan_v1";
 const STORAGE_INPUT_KEY = "triad_draft_input_v1";
@@ -93,7 +112,10 @@ const INITIAL_AGENT_STATES: Record<AgentKey, AgentLiveState> = {
   "devils-advocate": { status: "idle", currentTask: "Awaiting operational blueprint", progress: 0 },
 };
 
-const PlanContext = createContext<PlanContextValue | null>(null);
+const ThemeContext = createContext<ThemeContextValue | null>(null);
+const ToastContext = createContext<ToastContextValue | null>(null);
+const ExecutionContext = createContext<ExecutionContextValue | null>(null);
+const PlanDataContext = createContext<PlanDataContextValue | null>(null);
 
 export function PlanProvider({ children }: { children: React.ReactNode }) {
   const [draftInput, setDraftInput] = useState<EventInput>(INITIAL_INPUT);
@@ -111,8 +133,12 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   const activeAbortRef = useRef<AbortController | null>(null);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const toastSeqRef = useRef(0);
+  const planRef = useRef<VerifiedEventPlan | null>(null);
+  planRef.current = plan;
 
-  // Hydrate persisted state cleanly on client mount
+  // Hydrate persisted state with strict Zod validation on mount
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem(STORAGE_THEME_KEY);
@@ -123,37 +149,49 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         document.documentElement.setAttribute("data-theme", "dark");
       }
 
-      const savedInput = localStorage.getItem(STORAGE_INPUT_KEY);
-      if (savedInput) {
-        const parsed = JSON.parse(savedInput) as EventInput;
-        if (parsed && parsed.eventType) setDraftInput(parsed);
+      const validatedInput = loadStoredEventInput(localStorage.getItem(STORAGE_INPUT_KEY));
+      if (validatedInput) {
+        setDraftInput(validatedInput);
       }
 
-      const savedPlan = localStorage.getItem(STORAGE_PLAN_KEY);
-      if (savedPlan) {
-        const parsedPlan = JSON.parse(savedPlan) as VerifiedEventPlan;
-        if (parsedPlan && parsedPlan.workhorse && parsedPlan.audit) {
-          setPlan(parsedPlan);
-          setLiveLogs(parsedPlan.activityLog ?? []);
-          setLiveCycles(parsedPlan.cycles ?? []);
-          setProgressPercent(100);
-          setAgentStates({
-            mastermind: { status: "completed", currentTask: "Strategy finalized", progress: 100 },
-            workhorse: { status: "completed", currentTask: "Execution blueprint finalized", progress: 100 },
-            "devils-advocate": {
-              status: parsedPlan.audit.verdict === "APPROVED" ? "approved" : "rejected",
-              currentTask:
-                parsedPlan.audit.verdict === "APPROVED"
-                  ? "Plan verified & approved"
-                  : "Published with audit warnings",
-              progress: 100,
-            },
-          });
-        }
+      const validatedPlan = loadStoredVerifiedPlan(localStorage.getItem(STORAGE_PLAN_KEY));
+      if (validatedPlan) {
+        setPlan(validatedPlan);
+        setLiveLogs(validatedPlan.activityLog);
+        setLiveCycles(validatedPlan.cycles);
+        setProgressPercent(100);
+        setAgentStates({
+          mastermind: { status: "completed", currentTask: "Strategy finalized", progress: 100 },
+          workhorse: {
+            status: "completed",
+            currentTask: "Execution blueprint finalized",
+            progress: 100,
+          },
+          "devils-advocate": {
+            status: validatedPlan.audit.verdict === "APPROVED" ? "approved" : "rejected",
+            currentTask:
+              validatedPlan.audit.verdict === "APPROVED"
+                ? "Plan verified & approved"
+                : "Published with audit warnings",
+            progress: 100,
+          },
+        });
       }
     } catch {
-      // Ignore corrupt local storage
+      // Ignore storage access errors
     }
+
+    const timers = toastTimersRef.current;
+    return () => {
+      if (activeAbortRef.current) {
+        activeAbortRef.current.abort();
+        activeAbortRef.current = null;
+      }
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -174,18 +212,26 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   }, [plan]);
 
   const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const pushToast = useCallback(
     (toast: Omit<ToastMessage, "id">) => {
-      const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      toastSeqRef.current += 1;
+      const id = `toast-${Date.now()}-${toastSeqRef.current}`;
       setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
-      setTimeout(() => {
-        dismissToast(id);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
       }, 4500);
+      toastTimersRef.current.set(id, timer);
     },
-    [dismissToast]
+    []
   );
 
   const toggleTheme = useCallback(() => {
@@ -306,30 +352,30 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
   const updateBudgetItem = useCallback(
     (id: string, allocatedCents: number, estimatedCents?: number) => {
-      setPlan((prev) => {
-        if (!prev) return prev;
-        const next = applyBudgetEdit(prev, id, allocatedCents, estimatedCents);
-        const availableCents = toCents(prev.input.totalBudget);
-        const { allocatedCents: alloc, estimatedCents: est } =
-          next.deterministicChecks.budgetSummary;
-        if (alloc > availableCents || est > availableCents) {
-          pushToast({
-            type: "warning",
-            title: "Budget ceiling exceeded",
-            description:
-              alloc > availableCents
-                ? "Allocated total exceeds your configured event budget."
-                : "Estimated expenses exceed your configured event budget.",
-          });
-        } else if (prev.verificationStatus === "verified") {
-          pushToast({
-            type: "info",
-            title: "Plan edited — needs re-audit",
-            description: "Budget changes invalidated the prior Devil's Advocate approval.",
-          });
-        }
-        return next;
-      });
+      const prev = planRef.current;
+      if (!prev) return;
+      const next = applyBudgetEdit(prev, id, allocatedCents, estimatedCents);
+      setPlan(next);
+
+      const availableCents = toCents(prev.input.totalBudget);
+      const { allocatedCents: alloc, estimatedCents: est } =
+        next.deterministicChecks.budgetSummary;
+      if (alloc > availableCents || est > availableCents) {
+        pushToast({
+          type: "warning",
+          title: "Budget ceiling exceeded",
+          description:
+            alloc > availableCents
+              ? "Allocated total exceeds your configured event budget."
+              : "Estimated expenses exceed your configured event budget.",
+        });
+      } else if (prev.verificationStatus === "verified") {
+        pushToast({
+          type: "info",
+          title: "Plan edited — needs re-audit",
+          description: "Budget changes invalidated the prior Devil's Advocate approval.",
+        });
+      }
     },
     [pushToast]
   );
@@ -340,133 +386,198 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
   const updateChecklistItem = useCallback(
     (id: string, patch: Partial<ChecklistItem>) => {
-      setPlan((prev) => {
-        if (!prev) return prev;
-        const next = applyChecklistUpdate(prev, id, patch);
-        if (!next.deterministicChecks.passed) {
-          pushToast({
-            type: "warning",
-            title: "Checklist validation issue",
-            description:
-              next.deterministicChecks.errors[0] ??
-              "Checklist edit violated deterministic checks.",
-          });
-        } else if (prev.verificationStatus === "verified") {
-          pushToast({
-            type: "info",
-            title: "Plan edited — needs re-audit",
-            description: "Checklist changes invalidated the prior Devil's Advocate approval.",
-          });
-        }
-        return next;
-      });
+      const prev = planRef.current;
+      if (!prev) return;
+      const next = applyChecklistUpdate(prev, id, patch);
+      setPlan(next);
+
+      if (!next.deterministicChecks.passed) {
+        pushToast({
+          type: "warning",
+          title: "Checklist validation issue",
+          description:
+            next.deterministicChecks.errors[0] ??
+            "Checklist edit violated deterministic checks.",
+        });
+      } else if (prev.verificationStatus === "verified") {
+        pushToast({
+          type: "info",
+          title: "Plan edited — needs re-audit",
+          description: "Checklist changes invalidated the prior Devil's Advocate approval.",
+        });
+      }
     },
     [pushToast]
   );
 
   const addChecklistItem = useCallback(
     (item: Omit<ChecklistItem, "id">) => {
-      setPlan((prev) => {
-        if (!prev) return prev;
-        const next = applyChecklistAdd(prev, item);
-        if (prev.verificationStatus === "verified") {
-          pushToast({
-            type: "info",
-            title: "Plan edited — needs re-audit",
-            description: "Adding a task invalidated the prior Devil's Advocate approval.",
-          });
-        }
-        return next;
-      });
+      const prev = planRef.current;
+      if (!prev) return;
+      const next = applyChecklistAdd(prev, item);
+      setPlan(next);
+
+      if (prev.verificationStatus === "verified") {
+        pushToast({
+          type: "info",
+          title: "Plan edited — needs re-audit",
+          description: "Adding a task invalidated the prior Devil's Advocate approval.",
+        });
+      }
     },
     [pushToast]
   );
 
   const deleteChecklistItem = useCallback(
     (id: string) => {
-      setPlan((prev) => {
-        if (!prev) return prev;
-        const next = applyChecklistDelete(prev, id);
-        if (!next.deterministicChecks.passed) {
-          pushToast({
-            type: "warning",
-            title: "Checklist below minimum requirements",
-            description:
-              next.deterministicChecks.errors[0] ?? "Verification checks failed after deletion.",
-          });
-        } else {
-          pushToast({
-            type: "info",
-            title: "Task removed — needs re-audit",
-            description: "Checklist updated after hold-to-delete confirmation.",
-          });
-        }
-        return next;
-      });
+      const prev = planRef.current;
+      if (!prev) return;
+      const next = applyChecklistDelete(prev, id);
+      setPlan(next);
+
+      if (!next.deterministicChecks.passed) {
+        pushToast({
+          type: "warning",
+          title: "Checklist below minimum requirements",
+          description:
+            next.deterministicChecks.errors[0] ?? "Verification checks failed after deletion.",
+        });
+      } else {
+        pushToast({
+          type: "info",
+          title: "Task removed — needs re-audit",
+          description: "Checklist updated after hold-to-delete confirmation.",
+        });
+      }
     },
     [pushToast]
   );
 
   const updateScheduleActivity = useCallback(
     (id: string, patch: Partial<ScheduleActivity>) => {
-      setPlan((prev) => {
-        if (!prev) return prev;
-        const next = applyScheduleEdit(prev, id, patch);
-        if (next.deterministicChecks.scheduleConflicts.length > 0) {
-          pushToast({
-            type: "warning",
-            title: "Schedule conflict detected",
-            description: `${next.deterministicChecks.scheduleConflicts[0].activityA} overlaps ${next.deterministicChecks.scheduleConflicts[0].activityB} (${next.deterministicChecks.scheduleConflicts[0].overlapWindow}).`,
-          });
-        } else if (prev.verificationStatus === "verified") {
-          pushToast({
-            type: "info",
-            title: "Plan edited — needs re-audit",
-            description: "Schedule changes invalidated the prior Devil's Advocate approval.",
-          });
-        }
-        return next;
-      });
+      const prev = planRef.current;
+      if (!prev) return;
+      const next = applyScheduleEdit(prev, id, patch);
+      setPlan(next);
+
+      if (next.deterministicChecks.scheduleConflicts.length > 0) {
+        pushToast({
+          type: "warning",
+          title: "Schedule conflict detected",
+          description: `${next.deterministicChecks.scheduleConflicts[0].activityA} overlaps ${next.deterministicChecks.scheduleConflicts[0].activityB} (${next.deterministicChecks.scheduleConflicts[0].overlapWindow}).`,
+        });
+      } else if (prev.verificationStatus === "verified") {
+        pushToast({
+          type: "info",
+          title: "Plan edited — needs re-audit",
+          description: "Schedule changes invalidated the prior Devil's Advocate approval.",
+        });
+      }
     },
     [pushToast]
   );
 
+  const themeValue = useMemo(
+    () => ({ theme, toggleTheme }),
+    [theme, toggleTheme]
+  );
+
+  const toastValue = useMemo(
+    () => ({ toasts, pushToast, dismissToast }),
+    [toasts, pushToast, dismissToast]
+  );
+
+  const executionValue = useMemo(
+    () => ({
+      isExecuting,
+      executionError,
+      progressPercent,
+      currentStepLabel,
+      liveLogs,
+      liveCycles,
+      agentStates,
+      startPlanning,
+    }),
+    [
+      isExecuting,
+      executionError,
+      progressPercent,
+      currentStepLabel,
+      liveLogs,
+      liveCycles,
+      agentStates,
+      startPlanning,
+    ]
+  );
+
+  const planDataValue = useMemo(
+    () => ({
+      draftInput,
+      setDraftInput,
+      plan,
+      updateBudgetItem,
+      toggleChecklistItem,
+      updateChecklistItem,
+      addChecklistItem,
+      deleteChecklistItem,
+      updateScheduleActivity,
+    }),
+    [
+      draftInput,
+      plan,
+      updateBudgetItem,
+      toggleChecklistItem,
+      updateChecklistItem,
+      addChecklistItem,
+      deleteChecklistItem,
+      updateScheduleActivity,
+    ]
+  );
+
   return (
-    <PlanContext.Provider
-      value={{
-        draftInput,
-        setDraftInput,
-        plan,
-        isExecuting,
-        executionError,
-        progressPercent,
-        currentStepLabel,
-        liveLogs,
-        liveCycles,
-        agentStates,
-        startPlanning,
-        updateBudgetItem,
-        toggleChecklistItem,
-        updateChecklistItem,
-        addChecklistItem,
-        deleteChecklistItem,
-        updateScheduleActivity,
-        toasts,
-        pushToast,
-        dismissToast,
-        theme,
-        toggleTheme,
-      }}
-    >
-      {children}
-    </PlanContext.Provider>
+    <ThemeContext.Provider value={themeValue}>
+      <ToastContext.Provider value={toastValue}>
+        <ExecutionContext.Provider value={executionValue}>
+          <PlanDataContext.Provider value={planDataValue}>
+            {children}
+          </PlanDataContext.Provider>
+        </ExecutionContext.Provider>
+      </ToastContext.Provider>
+    </ThemeContext.Provider>
   );
 }
 
-export function usePlan() {
-  const ctx = useContext(PlanContext);
-  if (!ctx) {
-    throw new Error("usePlan must be used within a PlanProvider.");
-  }
+export function useTheme(): ThemeContextValue {
+  const ctx = useContext(ThemeContext);
+  if (!ctx) throw new Error("useTheme must be used within a PlanProvider.");
   return ctx;
+}
+
+export function useToast(): ToastContextValue {
+  const ctx = useContext(ToastContext);
+  if (!ctx) throw new Error("useToast must be used within a PlanProvider.");
+  return ctx;
+}
+
+export function usePlanExecution(): ExecutionContextValue {
+  const ctx = useContext(ExecutionContext);
+  if (!ctx) throw new Error("usePlanExecution must be used within a PlanProvider.");
+  return ctx;
+}
+
+export function usePlanData(): PlanDataContextValue {
+  const ctx = useContext(PlanDataContext);
+  if (!ctx) throw new Error("usePlanData must be used within a PlanProvider.");
+  return ctx;
+}
+
+export function usePlan(): PlanContextValue {
+  const theme = useTheme();
+  const toast = useToast();
+  const execution = usePlanExecution();
+  const data = usePlanData();
+  return useMemo(
+    () => ({ ...theme, ...toast, ...execution, ...data }),
+    [theme, toast, execution, data]
+  );
 }

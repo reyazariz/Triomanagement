@@ -12,14 +12,10 @@ import {
 } from "@/lib/schemas";
 import { minutesToTime, timeToMinutes } from "@/lib/validation";
 import { EVENT_BLUEPRINTS } from "./eventTemplates";
-import { callGeminiStructured, isGeminiConfigured } from "./geminiClient";
+import { AgentExecutionResult, executeAgentWithFallback } from "./agentRunner";
 import { buildWorkhorseUserPrompt, WORKHORSE_SYSTEM_PROMPT } from "./prompts";
 
-export interface WorkhorseRunResult {
-  output: WorkhorseOutput;
-  source: "gemini" | "deterministic-fallback";
-  fallbackReason?: string;
-}
+export type WorkhorseRunResult = AgentExecutionResult<WorkhorseOutput>;
 
 /** Shifts an ISO YYYY-MM-DD date backward by `offsetDays`, clamped to >= todayIso. */
 function computeDueDate(eventDateStr: string, offsetDays: number, todayIso: string): string {
@@ -280,46 +276,15 @@ export async function runWorkhorseAgent(options: {
     signal,
   } = options;
 
-  if (!forceDeterministic && isGeminiConfigured()) {
-    const userPrompt = buildWorkhorseUserPrompt(
-      input,
-      mastermind,
-      todayIso,
-      corrections
-    );
-    const geminiResult = await callGeminiStructured({
-      systemPrompt: WORKHORSE_SYSTEM_PROMPT,
-      userPrompt,
-      schema: WorkhorseOutputSchema,
-      temperature: 0.25,
-      signal,
-    });
-
-    if (geminiResult.ok) {
-      return {
-        output: sanitizeWorkhorseBudget(input, geminiResult.data),
-        source: "gemini",
-      };
-    }
-
-    if (geminiResult.aborted) {
-      const abortErr = new Error(geminiResult.reason);
-      abortErr.name = "AbortError";
-      throw abortErr;
-    }
-
-    return {
-      output: runWorkhorseDeterministic(input, mastermind, todayIso, corrections),
-      source: "deterministic-fallback",
-      fallbackReason: geminiResult.reason,
-    };
-  }
-
-  return {
-    output: runWorkhorseDeterministic(input, mastermind, todayIso, corrections),
-    source: "deterministic-fallback",
-    fallbackReason: forceDeterministic
-      ? "Deterministic mode selected."
-      : "GEMINI_API_KEY not configured on server.",
-  };
+  return executeAgentWithFallback({
+    systemPrompt: WORKHORSE_SYSTEM_PROMPT,
+    userPrompt: buildWorkhorseUserPrompt(input, mastermind, todayIso, corrections),
+    schema: WorkhorseOutputSchema,
+    temperature: 0.25,
+    forceDeterministic,
+    signal,
+    onGeminiSuccess: (data) => sanitizeWorkhorseBudget(input, data),
+    runFallback: () =>
+      runWorkhorseDeterministic(input, mastermind, todayIso, corrections),
+  });
 }

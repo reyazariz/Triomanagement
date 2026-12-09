@@ -15,7 +15,7 @@ import {
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
-import { AgentKey, usePlan } from "@/lib/planContext";
+import { AgentKey, usePlanData, usePlanExecution } from "@/lib/planContext";
 import {
   AmbientTriadOrbits,
   AnimatedNumber,
@@ -53,8 +53,8 @@ const AGENT_META: Record<
 };
 
 export default function CommandCentrePage() {
+  const { plan } = usePlanData();
   const {
-    plan,
     isExecuting,
     executionError,
     progressPercent,
@@ -62,7 +62,7 @@ export default function CommandCentrePage() {
     liveLogs,
     liveCycles,
     agentStates,
-  } = usePlan();
+  } = usePlanExecution();
 
   const [expandedAgent, setExpandedAgent] = useState<AgentKey | null>("devils-advocate");
 

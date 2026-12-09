@@ -100,7 +100,11 @@ export async function orchestrateEventPlan(
       entry,
       progressPercent,
       currentTask,
-      agentStates: structuredClone(agentStates),
+      agentStates: {
+        mastermind: { ...agentStates.mastermind },
+        workhorse: { ...agentStates.workhorse },
+        "devils-advocate": { ...agentStates["devils-advocate"] },
+      },
     });
   };
 

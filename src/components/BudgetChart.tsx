@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { BudgetItem } from "@/lib/schemas";
 import { formatCurrency, SupportedCurrency } from "@/lib/currency";
 
@@ -19,6 +19,9 @@ const SEGMENT_COLORS = [
   "#C99B6B", // sand bronze
 ];
 
+const RADIUS = 64;
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+
 /**
  * Accessible interactive SVG donut & bar distribution chart using strictly
  * warm charcoal/champagne/sage tones.
@@ -30,26 +33,27 @@ export function BudgetChart({
 }: BudgetChartProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
-  const allocatedTotal = items.reduce((sum, i) => sum + i.allocatedCents, 0);
-  const denominator = Math.max(allocatedTotal, totalBudgetCents, 1);
+  const { allocatedTotal, segments } = useMemo(() => {
+    const total = items.reduce((sum, i) => sum + i.allocatedCents, 0);
+    const denominator = Math.max(total, totalBudgetCents, 1);
 
-  const radius = 64;
-  const circumference = 2 * Math.PI * radius;
+    let cumulativeOffset = 0;
+    const computedSegments = items.map((item, index) => {
+      const fraction = item.allocatedCents / denominator;
+      const dashLength = fraction * CIRCUMFERENCE;
+      const offset = -cumulativeOffset;
+      cumulativeOffset += dashLength;
+      return {
+        item,
+        color: SEGMENT_COLORS[index % SEGMENT_COLORS.length],
+        dashLength,
+        offset,
+        pct: Math.round((item.allocatedCents / denominator) * 1000) / 10,
+      };
+    });
 
-  let cumulativeOffset = 0;
-  const segments = items.map((item, index) => {
-    const fraction = item.allocatedCents / denominator;
-    const dashLength = fraction * circumference;
-    const offset = -cumulativeOffset;
-    cumulativeOffset += dashLength;
-    return {
-      item,
-      color: SEGMENT_COLORS[index % SEGMENT_COLORS.length],
-      dashLength,
-      offset,
-      pct: Math.round((item.allocatedCents / denominator) * 1000) / 10,
-    };
-  });
+    return { allocatedTotal: total, segments: computedSegments };
+  }, [items, totalBudgetCents]);
 
   const activeSegment =
     segments.find((s) => s.item.id === hoveredId) ?? segments[0] ?? null;
@@ -66,7 +70,7 @@ export function BudgetChart({
           <circle
             cx="90"
             cy="90"
-            r={radius}
+            r={RADIUS}
             fill="none"
             stroke="var(--border-subtle)"
             strokeWidth="22"
@@ -78,11 +82,11 @@ export function BudgetChart({
                 key={seg.item.id}
                 cx="90"
                 cy="90"
-                r={radius}
+                r={RADIUS}
                 fill="none"
                 stroke={seg.color}
                 strokeWidth={isActive ? 26 : 22}
-                strokeDasharray={`${seg.dashLength} ${circumference}`}
+                strokeDasharray={`${seg.dashLength} ${CIRCUMFERENCE}`}
                 strokeDashoffset={seg.offset}
                 className="cursor-pointer transition-all duration-200"
                 onMouseEnter={() => setHoveredId(seg.item.id)}

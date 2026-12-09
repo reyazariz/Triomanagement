@@ -13,8 +13,8 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { EventInput, EventType } from "@/lib/schemas";
-import { usePlan } from "@/lib/planContext";
+import { EventInput, EventType, HealthResponseSchema } from "@/lib/schemas";
+import { usePlanData, usePlanExecution } from "@/lib/planContext";
 import {
   calculateCostPerGuestCents,
   formatCurrency,
@@ -84,7 +84,8 @@ const EVENT_TYPE_OPTIONS: {
 
 export default function ConfigurePage() {
   const router = useRouter();
-  const { draftInput, setDraftInput, startPlanning, isExecuting } = usePlan();
+  const { draftInput, setDraftInput } = usePlanData();
+  const { startPlanning, isExecuting } = usePlanExecution();
 
   const [form, setForm] = useState<EventInput>(draftInput);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -96,17 +97,20 @@ export default function ConfigurePage() {
   }, [draftInput]);
 
   useEffect(() => {
-    let mounted = true;
-    fetch("/api/health")
+    const controller = new AbortController();
+    fetch("/api/health", { signal: controller.signal })
       .then((r) => r.json())
-      .then((data: { geminiConfigured?: boolean }) => {
-        if (mounted) setGeminiConfigured(Boolean(data.geminiConfigured));
+      .then((raw: unknown) => {
+        const parsed = HealthResponseSchema.safeParse(raw);
+        if (!controller.signal.aborted) {
+          setGeminiConfigured(parsed.success ? parsed.data.geminiConfigured : false);
+        }
       })
       .catch(() => {
-        if (mounted) setGeminiConfigured(false);
+        if (!controller.signal.aborted) setGeminiConfigured(false);
       });
     return () => {
-      mounted = false;
+      controller.abort();
     };
   }, []);
 

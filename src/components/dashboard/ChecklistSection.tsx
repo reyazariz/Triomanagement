@@ -43,7 +43,10 @@ export function ChecklistSection({
     });
   }, [items, priorityFilter, statusFilter]);
 
-  const completedCount = items.filter((i) => i.completed).length;
+  const completedCount = useMemo(
+    () => items.filter((i) => i.completed).length,
+    [items]
+  );
 
   const handleAddTask = (e: React.FormEvent) => {
     e.preventDefault();

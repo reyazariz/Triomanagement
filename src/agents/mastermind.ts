@@ -5,14 +5,10 @@ import {
   MastermindOutputSchema,
 } from "@/lib/schemas";
 import { EVENT_BLUEPRINTS } from "./eventTemplates";
-import { callGeminiStructured, isGeminiConfigured } from "./geminiClient";
+import { AgentExecutionResult, executeAgentWithFallback } from "./agentRunner";
 import { buildMastermindUserPrompt, MASTERMIND_SYSTEM_PROMPT } from "./prompts";
 
-export interface MastermindRunResult {
-  output: MastermindOutput;
-  source: "gemini" | "deterministic-fallback";
-  fallbackReason?: string;
-}
+export type MastermindRunResult = AgentExecutionResult<MastermindOutput>;
 
 /**
  * Deterministic fallback planner for Agent 01 — Mastermind.
@@ -152,41 +148,14 @@ export async function runMastermindAgent(options: {
     signal,
   } = options;
 
-  if (!forceDeterministic && isGeminiConfigured()) {
-    const userPrompt = buildMastermindUserPrompt(input, daysUntilEvent, corrections);
-    const geminiResult = await callGeminiStructured({
-      systemPrompt: MASTERMIND_SYSTEM_PROMPT,
-      userPrompt,
-      schema: MastermindOutputSchema,
-      temperature: 0.25,
-      signal,
-    });
-
-    if (geminiResult.ok) {
-      return {
-        output: geminiResult.data,
-        source: "gemini",
-      };
-    }
-
-    if (geminiResult.aborted) {
-      const abortErr = new Error(geminiResult.reason);
-      abortErr.name = "AbortError";
-      throw abortErr;
-    }
-
-    return {
-      output: runMastermindDeterministic(input, daysUntilEvent, corrections),
-      source: "deterministic-fallback",
-      fallbackReason: geminiResult.reason,
-    };
-  }
-
-  return {
-    output: runMastermindDeterministic(input, daysUntilEvent, corrections),
-    source: "deterministic-fallback",
-    fallbackReason: forceDeterministic
-      ? "Deterministic mode selected."
-      : "GEMINI_API_KEY not configured on server.",
-  };
+  return executeAgentWithFallback({
+    systemPrompt: MASTERMIND_SYSTEM_PROMPT,
+    userPrompt: buildMastermindUserPrompt(input, daysUntilEvent, corrections),
+    schema: MastermindOutputSchema,
+    temperature: 0.25,
+    forceDeterministic,
+    signal,
+    runFallback: () =>
+      runMastermindDeterministic(input, daysUntilEvent, corrections),
+  });
 }

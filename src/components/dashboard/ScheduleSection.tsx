@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { AlertTriangle, Clock, Edit3, MapPin, User, X } from "lucide-react";
 import { ScheduleActivity } from "@/lib/schemas";
 
@@ -42,7 +42,10 @@ export function ScheduleSection({
     setEditing(null);
   };
 
-  const sorted = [...schedule].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const sorted = useMemo(
+    () => [...schedule].sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [schedule]
+  );
 
   return (
     <div className="space-y-5">

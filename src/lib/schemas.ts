@@ -305,6 +305,100 @@ export interface VerifiedEventPlan {
   activityLog: AgentActivityEntry[];
 }
 
+export const HealthResponseSchema = z.object({
+  status: z.literal("ok"),
+  service: z.string(),
+  geminiConfigured: z.boolean(),
+  timestamp: z.string(),
+});
+
+export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+export const DeterministicCheckResultSchema = z.object({
+  passed: z.boolean(),
+  checks: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      passed: z.boolean(),
+      details: z.string(),
+    })
+  ),
+  errors: z.array(z.string()),
+  warnings: z.array(z.string()),
+  budgetSummary: z.object({
+    availableCents: z.number(),
+    allocatedCents: z.number(),
+    remainingCents: z.number(),
+    estimatedCents: z.number(),
+    estimatedRemainingCents: z.number(),
+    costPerGuestCents: z.number(),
+  }),
+  scheduleConflicts: z.array(
+    z.object({
+      activityA: z.string(),
+      activityB: z.string(),
+      overlapWindow: z.string(),
+    })
+  ),
+  dependencyErrors: z.array(z.string()),
+});
+
+export const AgentActivityEntrySchema = z.object({
+  id: z.string(),
+  timestamp: z.string(),
+  cycle: z.number().int().positive(),
+  agent: z.enum([
+    "mastermind",
+    "workhorse",
+    "devils-advocate",
+    "validator",
+    "orchestrator",
+  ]),
+  status: z.enum([
+    "started",
+    "in-progress",
+    "completed",
+    "rejected",
+    "approved",
+    "warning",
+  ]),
+  message: z.string(),
+  source: z.enum(["gemini", "deterministic-fallback", "system"]),
+});
+
+export const RevisionCycleRecordSchema = z.object({
+  cycleNumber: z.number().int().positive(),
+  mastermind: MastermindOutputSchema,
+  workhorse: WorkhorseOutputSchema,
+  deterministicChecks: DeterministicCheckResultSchema,
+  audit: DevilsAdvocateOutputSchema,
+  sourceByAgent: z.object({
+    mastermind: z.enum(["gemini", "deterministic-fallback"]),
+    workhorse: z.enum(["gemini", "deterministic-fallback"]),
+    devilsAdvocate: z.enum(["gemini", "deterministic-fallback"]),
+  }),
+});
+
+export const VerifiedEventPlanSchema = z.object({
+  id: z.string().min(1),
+  input: EventInputSchema,
+  generatedAt: z.string(),
+  executionMode: z.enum(["gemini", "hybrid", "deterministic-fallback"]),
+  fallbackReason: z.string().optional(),
+  verificationStatus: VerificationStatusSchema,
+  editedAt: z.string().optional(),
+  editedAreas: z.array(z.enum(["budget", "schedule", "checklist"])).optional(),
+  cyclesRun: z.number().int().positive(),
+  maxCycles: z.number().int().positive(),
+  mastermind: MastermindOutputSchema,
+  workhorse: WorkhorseOutputSchema,
+  audit: DevilsAdvocateOutputSchema,
+  deterministicChecks: DeterministicCheckResultSchema,
+  cycles: z.array(RevisionCycleRecordSchema),
+  activityLog: z.array(AgentActivityEntrySchema),
+});
+
 export type StreamEvent =
   | {
       type: "agent_update";

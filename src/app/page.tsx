@@ -14,7 +14,7 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { usePlan } from "@/lib/planContext";
+import { usePlanData } from "@/lib/planContext";
 import {
   AmbientTriadOrbits,
   RevealSection,
@@ -91,7 +91,7 @@ const HIGHLIGHTS = [
 ];
 
 export default function LandingPage() {
-  const { plan } = usePlan();
+  const { plan } = usePlanData();
   const [expandedAgent, setExpandedAgent] = useState<string>("mastermind");
 
   return (

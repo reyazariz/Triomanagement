@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, FileDown, Share2, X } from "lucide-react";
 import { VerifiedEventPlan } from "@/lib/schemas";
 import { encodeShareToken } from "@/lib/sharePlan";
-import { usePlan } from "@/lib/planContext";
+import { useToast } from "@/lib/planContext";
 
 interface ShareBloomProps {
   plan: VerifiedEventPlan;
@@ -16,9 +16,16 @@ interface ShareBloomProps {
  * copies to clipboard, exports JSON summary, or invokes Web Share API.
  */
 export function ShareBloom({ plan }: ShareBloomProps) {
-  const { pushToast } = usePlan();
+  const { pushToast } = useToast();
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const getPublicShareUrl = () => {
     const token = encodeShareToken(plan);
@@ -31,7 +38,8 @@ export function ShareBloom({ plan }: ShareBloomProps) {
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2200);
       pushToast({
         type: "success",
         title: "Public plan link copied",

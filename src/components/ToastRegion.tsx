@@ -2,10 +2,10 @@
 
 import React from "react";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
-import { usePlan } from "@/lib/planContext";
+import { useToast } from "@/lib/planContext";
 
 export function ToastRegion() {
-  const { toasts, dismissToast } = usePlan();
+  const { toasts, dismissToast } = useToast();
 
   if (toasts.length === 0) return null;
 
