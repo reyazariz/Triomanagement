@@ -348,6 +348,27 @@ describe("Task Dependencies & Full Deterministic Validation", () => {
     expect(result.errors.some((e) => e.includes("after event date"))).toBe(true);
   });
 
+  it("validates deep 5,000-node acyclic dependency chains iteratively without stack overflow", () => {
+    const deepTasks = Array.from({ length: 5000 }, (_, i) => ({
+      id: `T${i + 1}`,
+      title: `Task ${i + 1}`,
+      description: `Detailed operational step number ${i + 1}.`,
+      owner: "Producer",
+      priority: "medium" as const,
+      dependencies: i === 0 ? [] : [`T${i}`],
+      phase: "Execution",
+      dueOffsetDays: Math.max(0, 30 - Math.floor(i / 200)),
+    }));
+
+    const deepMastermind: MastermindOutput = {
+      ...baseMastermind,
+      tasks: deepTasks,
+    };
+
+    const errors = validateTaskDependencies(deepMastermind, baseWorkhorse);
+    expect(errors).toEqual([]);
+  });
+
   it("validates agent schemas strictly", () => {
     expect(MastermindOutputSchema.safeParse({ planningSummary: "too short" }).success).toBe(false);
     expect(MastermindOutputSchema.safeParse(baseMastermind).success).toBe(true);

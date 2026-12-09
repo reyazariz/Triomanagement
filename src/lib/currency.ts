@@ -12,6 +12,27 @@ const CURRENCY_LOCALES: Record<SupportedCurrency, string> = {
   GBP: "en-GB",
 };
 
+const FORMATTER_CACHE = new Map<string, Intl.NumberFormat>();
+
+function getCurrencyFormatter(
+  currency: SupportedCurrency,
+  hasFractionalCents: boolean
+): Intl.NumberFormat {
+  const key = `${currency}:${hasFractionalCents ? "2" : "0"}`;
+  let formatter = FORMATTER_CACHE.get(key);
+  if (!formatter) {
+    const locale = CURRENCY_LOCALES[currency] ?? "en-US";
+    formatter = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: hasFractionalCents ? 2 : 0,
+      maximumFractionDigits: 2,
+    });
+    FORMATTER_CACHE.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** Converts a decimal currency amount into exact integer cents. */
 export function toCents(amount: number): number {
   if (!Number.isFinite(amount)) {
@@ -29,20 +50,16 @@ export function fromCents(cents: number): number {
 }
 
 /**
- * Formats integer cents as a localized currency string.
+ * Formats integer cents as a localized currency string using cached Intl.NumberFormat instances.
  */
 export function formatCurrency(
   cents: number,
   currency: SupportedCurrency = "USD"
 ): string {
   const safeCents = Number.isFinite(cents) ? Math.round(cents) : 0;
-  const locale = CURRENCY_LOCALES[currency] ?? "en-US";
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: safeCents % 100 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  }).format(safeCents / 100);
+  return getCurrencyFormatter(currency, safeCents % 100 !== 0).format(
+    safeCents / 100
+  );
 }
 
 /**

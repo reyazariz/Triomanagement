@@ -176,4 +176,36 @@ describe("Gemini Cancellation & NDJSON Streaming Reliability", () => {
       readNdjsonPlanStream(invalidPlanComplete, { onEvent: () => {} })
     ).rejects.toThrow("unrecognized or invalid event payload");
   });
+
+  it("rejects duplicate plan_complete events and frames exceeding maxBufferBytes", async () => {
+    const future = new Date();
+    future.setDate(future.getDate() + 15);
+    const plan = await orchestrateEventPlan({
+      rawInput: {
+        eventType: "birthday",
+        eventDate: future.toISOString().slice(0, 10),
+        totalBudget: 1500,
+        guestCount: 20,
+        currency: "USD",
+      },
+      forceDeterministic: true,
+    });
+
+    const duplicateTerminalStream = makeStream([
+      JSON.stringify({ type: "plan_complete", plan }) + "\n",
+      JSON.stringify({ type: "plan_complete", plan }) + "\n",
+    ]);
+
+    await expect(
+      readNdjsonPlanStream(duplicateTerminalStream, { onEvent: () => {} })
+    ).rejects.toThrow("after terminal stream completion");
+
+    const oversizedFrame = makeStream(["A".repeat(2048)]);
+    await expect(
+      readNdjsonPlanStream(oversizedFrame, {
+        onEvent: () => {},
+        maxBufferBytes: 1024,
+      })
+    ).rejects.toThrow("exceeded maximum allowed buffer");
+  });
 });

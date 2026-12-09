@@ -136,7 +136,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const toastSeqRef = useRef(0);
   const planRef = useRef<VerifiedEventPlan | null>(null);
-  planRef.current = plan;
+
+  const commitPlan = useCallback((nextPlan: VerifiedEventPlan | null) => {
+    planRef.current = nextPlan;
+    setPlan(nextPlan);
+  }, []);
 
   // Hydrate persisted state with strict Zod validation on mount
   useEffect(() => {
@@ -156,7 +160,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
       const validatedPlan = loadStoredVerifiedPlan(localStorage.getItem(STORAGE_PLAN_KEY));
       if (validatedPlan) {
-        setPlan(validatedPlan);
+        commitPlan(validatedPlan);
         setLiveLogs(validatedPlan.activityLog);
         setLiveCycles(validatedPlan.cycles);
         setProgressPercent(100);
@@ -192,7 +196,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       }
       timers.clear();
     };
-  }, []);
+  }, [commitPlan]);
 
   useEffect(() => {
     try {
@@ -302,7 +306,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
             } else if (event.type === "cycle_complete") {
               setLiveCycles((prev) => [...prev, event.cycle]);
             } else if (event.type === "plan_complete") {
-              setPlan(event.plan);
+              commitPlan(event.plan);
               setProgressPercent(100);
               setCurrentStepLabel(
                 event.plan.verificationStatus === "verified"
@@ -354,7 +358,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         setIsExecuting(false);
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
   const updateBudgetItem = useCallback(
@@ -362,7 +366,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       const prev = planRef.current;
       if (!prev) return;
       const next = applyBudgetEdit(prev, id, allocatedCents, estimatedCents);
-      setPlan(next);
+      commitPlan(next);
 
       const availableCents = toCents(prev.input.totalBudget);
       const { allocatedCents: alloc, estimatedCents: est } =
@@ -384,19 +388,24 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
-  const toggleChecklistItem = useCallback((id: string) => {
-    setPlan((prev) => (prev ? applyChecklistToggle(prev, id) : prev));
-  }, []);
+  const toggleChecklistItem = useCallback(
+    (id: string) => {
+      const prev = planRef.current;
+      if (!prev) return;
+      commitPlan(applyChecklistToggle(prev, id));
+    },
+    [commitPlan]
+  );
 
   const updateChecklistItem = useCallback(
     (id: string, patch: Partial<ChecklistItem>) => {
       const prev = planRef.current;
       if (!prev) return;
       const next = applyChecklistUpdate(prev, id, patch);
-      setPlan(next);
+      commitPlan(next);
 
       if (!next.deterministicChecks.passed) {
         pushToast({
@@ -414,7 +423,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
   const addChecklistItem = useCallback(
@@ -422,7 +431,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       const prev = planRef.current;
       if (!prev) return;
       const next = applyChecklistAdd(prev, item);
-      setPlan(next);
+      commitPlan(next);
 
       if (prev.verificationStatus === "verified") {
         pushToast({
@@ -432,7 +441,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
   const deleteChecklistItem = useCallback(
@@ -440,7 +449,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       const prev = planRef.current;
       if (!prev) return;
       const next = applyChecklistDelete(prev, id);
-      setPlan(next);
+      commitPlan(next);
 
       if (!next.deterministicChecks.passed) {
         pushToast({
@@ -457,7 +466,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
   const updateScheduleActivity = useCallback(
@@ -465,7 +474,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       const prev = planRef.current;
       if (!prev) return;
       const next = applyScheduleEdit(prev, id, patch);
-      setPlan(next);
+      commitPlan(next);
 
       if (next.deterministicChecks.scheduleConflicts.length > 0) {
         pushToast({
@@ -481,7 +490,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [pushToast]
+    [commitPlan, pushToast]
   );
 
   const themeValue = useMemo(

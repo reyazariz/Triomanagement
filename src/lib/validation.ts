@@ -210,32 +210,52 @@ export function validateTaskDependencies(
     }
   }
 
-  // 2. Cycle detection via 3-color DFS (0=unvisited, 1=visiting, 2=visited)
+  // 2. Iterative 3-color DFS cycle detection (0=unvisited, 1=visiting, 2=visited)
+  // Avoids call-stack overflow on deep graphs and eliminates per-edge array allocations.
   const state = new Map<string, 0 | 1 | 2>();
-  const hasCycle = (id: string, trail: string[]): boolean => {
-    const current = state.get(id) ?? 0;
-    if (current === 1) {
-      errors.push(`Circular task dependency detected: ${[...trail, id].join(" -> ")}.`);
-      return true;
-    }
-    if (current === 2) return false;
-    state.set(id, 1);
-    const task = taskMap.get(id);
-    if (task) {
-      for (const depId of task.dependencies) {
-        if (taskMap.has(depId) && hasCycle(depId, [...trail, id])) {
-          return true;
-        }
+  const path: string[] = [];
+  const stack: { id: string; deps: string[]; depIdx: number }[] = [];
+
+  for (const rootTask of mastermind.tasks) {
+    if ((state.get(rootTask.id) ?? 0) !== 0) continue;
+
+    state.set(rootTask.id, 1);
+    path.push(rootTask.id);
+    stack.push({ id: rootTask.id, deps: rootTask.dependencies, depIdx: 0 });
+
+    let cycleFound = false;
+    while (stack.length > 0 && !cycleFound) {
+      const frame = stack[stack.length - 1];
+      if (frame.depIdx >= frame.deps.length) {
+        state.set(frame.id, 2);
+        path.pop();
+        stack.pop();
+        continue;
+      }
+
+      const depId = frame.deps[frame.depIdx];
+      frame.depIdx += 1;
+      const depTask = taskMap.get(depId);
+      if (!depTask) continue;
+
+      const depState = state.get(depId) ?? 0;
+      if (depState === 1) {
+        const cycleStart = path.indexOf(depId);
+        const cycleTrail = cycleStart >= 0 ? path.slice(cycleStart) : path;
+        errors.push(
+          `Circular task dependency detected: ${[...cycleTrail, depId].join(" -> ")}.`
+        );
+        cycleFound = true;
+      } else if (depState === 0) {
+        state.set(depId, 1);
+        path.push(depId);
+        stack.push({ id: depId, deps: depTask.dependencies, depIdx: 0 });
       }
     }
-    state.set(id, 2);
-    return false;
-  };
 
-  for (const task of mastermind.tasks) {
-    if ((state.get(task.id) ?? 0) === 0) {
-      hasCycle(task.id, []);
-    }
+    // Reset transient stack/path state if exited early on cycle detection
+    path.length = 0;
+    stack.length = 0;
   }
 
   // 3. Checklist due date validity, eventDate ceiling, and chronological prerequisite respect
