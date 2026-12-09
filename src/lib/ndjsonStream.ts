@@ -19,6 +19,7 @@ export async function readNdjsonPlanStream(
   const decoder = new TextDecoder();
   let buffer = "";
   let completedPlan: VerifiedEventPlan | null = null;
+  let streamCompleted = false;
 
   const processLine = (rawLine: string) => {
     const trimmed = rawLine.trim();
@@ -55,7 +56,10 @@ export async function readNdjsonPlanStream(
       }
 
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        streamCompleted = true;
+        break;
+      }
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split("\n");
@@ -80,10 +84,17 @@ export async function readNdjsonPlanStream(
 
     return completedPlan;
   } finally {
+    if (!streamCompleted) {
+      try {
+        await reader.cancel();
+      } catch {
+        // Reader already closed or errored
+      }
+    }
     try {
-      await reader.cancel();
+      reader.releaseLock();
     } catch {
-      // Reader already closed or errored
+      // Lock already released
     }
   }
 }

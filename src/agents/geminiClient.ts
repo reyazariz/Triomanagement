@@ -40,6 +40,17 @@ function extractJsonPayload(rawText: string): string {
   return trimmed;
 }
 
+let cachedAiClient: { apiKey: string; client: GoogleGenAI } | null = null;
+
+function getGeminiClient(apiKey: string): GoogleGenAI {
+  if (cachedAiClient && cachedAiClient.apiKey === apiKey) {
+    return cachedAiClient.client;
+  }
+  const client = new GoogleGenAI({ apiKey });
+  cachedAiClient = { apiKey, client };
+  return client;
+}
+
 const defaultGenerateContent: GeminiGenerateFn = async ({
   apiKey,
   model,
@@ -49,7 +60,7 @@ const defaultGenerateContent: GeminiGenerateFn = async ({
   abortSignal,
   timeoutMs,
 }) => {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = getGeminiClient(apiKey);
   return ai.models.generateContent({
     model,
     contents: userPrompt,

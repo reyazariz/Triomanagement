@@ -171,6 +171,10 @@ function runDevilsAdvocateDeterministic(
     )
   );
 
+  const checkPassed = new Map(
+    deterministicChecks.checks.map((c) => [c.id, c.passed])
+  );
+
   return DevilsAdvocateOutputSchema.parse({
     verdict,
     overallRiskScore: riskScore,
@@ -179,15 +183,12 @@ function runDevilsAdvocateDeterministic(
     risks,
     verificationReport: {
       budgetCompliant:
-        (deterministicChecks.checks.find((c) => c.id === "budget-limit")?.passed ?? false) &&
-        (deterministicChecks.checks.find((c) => c.id === "estimated-budget-limit")?.passed ?? true),
-      scheduleConflictFree:
-        deterministicChecks.checks.find((c) => c.id === "schedule-conflicts")?.passed ?? false,
-      dependenciesValid:
-        deterministicChecks.checks.find((c) => c.id === "task-dependencies")?.passed ?? false,
+        (checkPassed.get("budget-limit") ?? false) &&
+        (checkPassed.get("estimated-budget-limit") ?? true),
+      scheduleConflictFree: checkPassed.get("schedule-conflicts") ?? false,
+      dependenciesValid: checkPassed.get("task-dependencies") ?? false,
       preparationSufficient: prepSufficient,
-      checklistComplete:
-        deterministicChecks.checks.find((c) => c.id === "checklist-quality")?.passed ?? false,
+      checklistComplete: checkPassed.get("checklist-quality") ?? false,
       summary:
         verdict === "APPROVED"
           ? `Audit Cycle ${cycleNumber} PASSED: Budget, conflict-free schedule, dependency order, and operational risk mitigations verified.`

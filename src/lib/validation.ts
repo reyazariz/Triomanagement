@@ -132,19 +132,22 @@ export function detectScheduleConflicts(schedule: ScheduleActivity[]): {
 
   const sorted = [...normalized].sort((a, b) => a.start - b.start);
   for (let i = 0; i < sorted.length; i += 1) {
+    const a = sorted[i];
+    if (a.start < 0 || a.end < 0) continue;
     for (let j = i + 1; j < sorted.length; j += 1) {
-      const a = sorted[i];
       const b = sorted[j];
-      if (a.start < 0 || a.end < 0 || b.start < 0 || b.end < 0) continue;
-      if (b.start < a.end) {
-        const overlapStart = minutesToTime(Math.max(a.start, b.start));
-        const overlapEnd = minutesToTime(Math.min(a.end, b.end));
-        conflicts.push({
-          activityA: a.item.title,
-          activityB: b.item.title,
-          overlapWindow: `${overlapStart}–${overlapEnd}`,
-        });
+      if (b.start < 0 || b.end < 0) continue;
+      if (b.start >= a.end) {
+        // Array is sorted by start time; no subsequent interval can overlap `a`
+        break;
       }
+      const overlapStart = minutesToTime(Math.max(a.start, b.start));
+      const overlapEnd = minutesToTime(Math.min(a.end, b.end));
+      conflicts.push({
+        activityA: a.item.title,
+        activityB: b.item.title,
+        overlapWindow: `${overlapStart}–${overlapEnd}`,
+      });
     }
   }
 
@@ -272,17 +275,22 @@ export function runDeterministicValidation(
   const warnings: string[] = [];
 
   const availableCents = toCents(input.totalBudget);
-  const hasNegativeBudget = workhorse.budgetBreakdown.some(
-    (item) => item.allocatedCents < 0 || item.estimatedCents < 0
-  );
-  const allocatedCents = workhorse.budgetBreakdown.reduce(
-    (sum, item) => sum + Math.round(item.allocatedCents),
-    0
-  );
-  const estimatedCents = workhorse.budgetBreakdown.reduce(
-    (sum, item) => sum + Math.round(item.estimatedCents),
-    0
-  );
+  let hasNegativeBudget = false;
+  let allocatedCents = 0;
+  let estimatedCents = 0;
+  let overEstimatedCount = 0;
+
+  for (const item of workhorse.budgetBreakdown) {
+    if (item.allocatedCents < 0 || item.estimatedCents < 0) {
+      hasNegativeBudget = true;
+    }
+    allocatedCents += Math.round(item.allocatedCents);
+    estimatedCents += Math.round(item.estimatedCents);
+    if (item.estimatedCents > item.allocatedCents) {
+      overEstimatedCount += 1;
+    }
+  }
+
   const remainingCents = availableCents - allocatedCents;
   const estimatedRemainingCents = availableCents - estimatedCents;
 
@@ -308,12 +316,9 @@ export function runDeterministicValidation(
     );
   }
 
-  const overEstimatedCategories = workhorse.budgetBreakdown.filter(
-    (item) => item.estimatedCents > item.allocatedCents
-  );
-  if (overEstimatedCategories.length > 0) {
+  if (overEstimatedCount > 0) {
     warnings.push(
-      `${overEstimatedCategories.length} budget category(s) have estimated costs exceeding their category allocation.`
+      `${overEstimatedCount} budget category(s) have estimated costs exceeding their category allocation.`
     );
   }
 

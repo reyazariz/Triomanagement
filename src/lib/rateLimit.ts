@@ -30,13 +30,24 @@ export class SlidingWindowRateLimiter {
     nowMs: number = Date.now()
   ): RateLimitResult {
     const windowStart = nowMs - windowMs;
-    const existing = this.buckets.get(key) ?? [];
-    const active = existing.filter((ts) => ts > windowStart);
+    let bucket = this.buckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      this.buckets.set(key, bucket);
+    } else if (bucket.length > 0 && bucket[0] <= windowStart) {
+      // Timestamps are appended chronologically; drop expired prefix in-place
+      let firstActive = 0;
+      while (firstActive < bucket.length && bucket[firstActive] <= windowStart) {
+        firstActive += 1;
+      }
+      if (firstActive > 0) {
+        bucket.splice(0, firstActive);
+      }
+    }
 
-    if (active.length >= limit) {
-      const oldest = active[0] ?? nowMs;
+    if (bucket.length >= limit) {
+      const oldest = bucket[0] ?? nowMs;
       const retryAfterMs = Math.max(1000, oldest + windowMs - nowMs);
-      this.buckets.set(key, active);
       return {
         allowed: false,
         limit,
@@ -46,12 +57,12 @@ export class SlidingWindowRateLimiter {
       };
     }
 
-    active.push(nowMs);
-    this.buckets.set(key, active);
+    bucket.push(nowMs);
 
     if (this.buckets.size > this.maxTrackedKeys) {
       for (const [bucketKey, timestamps] of this.buckets.entries()) {
-        if (timestamps.every((ts) => ts <= windowStart)) {
+        const latest = timestamps[timestamps.length - 1];
+        if (latest === undefined || latest <= windowStart) {
           this.buckets.delete(bucketKey);
         }
       }
@@ -60,7 +71,7 @@ export class SlidingWindowRateLimiter {
     return {
       allowed: true,
       limit,
-      remaining: Math.max(0, limit - active.length),
+      remaining: Math.max(0, limit - bucket.length),
       retryAfterSeconds: 0,
       strategy: "in-memory-single-instance",
     };

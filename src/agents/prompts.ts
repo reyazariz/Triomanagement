@@ -50,9 +50,7 @@ export function buildMastermindUserPrompt(
   const correctionBlock =
     corrections.length > 0
       ? `\n\nREVISION REQUIRED — Address these Devil's Advocate correction requests:\n${JSON.stringify(
-          corrections,
-          null,
-          2
+          corrections
         )}`
       : "";
 
@@ -101,9 +99,7 @@ export function buildWorkhorseUserPrompt(
   const correctionBlock =
     corrections.length > 0
       ? `\n\nREVISION REQUIRED — Address these Devil's Advocate correction requests:\n${JSON.stringify(
-          corrections,
-          null,
-          2
+          corrections
         )}`
       : "";
 
@@ -114,7 +110,7 @@ export function buildWorkhorseUserPrompt(
 - Guest Count: ${input.guestCount}
 
 Mastermind Plan:
-${JSON.stringify(mastermind, null, 2)}
+${JSON.stringify(mastermind)}
 
 Required JSON shape:
 {
@@ -183,13 +179,13 @@ export function buildDevilsAdvocateUserPrompt(
 - Days Until Event: ${daysUntilEvent}
 
 Deterministic Validation Result:
-${JSON.stringify(deterministicChecks, null, 2)}
+${JSON.stringify(deterministicChecks)}
 
 Mastermind Output:
-${JSON.stringify(mastermind, null, 2)}
+${JSON.stringify(mastermind)}
 
 Workhorse Output:
-${JSON.stringify(workhorse, null, 2)}
+${JSON.stringify(workhorse)}
 
 Required JSON shape:
 {

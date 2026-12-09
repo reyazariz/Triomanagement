@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -91,9 +91,13 @@ export default function ConfigurePage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
   const [forceDeterministic, setForceDeterministic] = useState(false);
+  const lastHydratedInputRef = useRef<EventInput>(draftInput);
 
   useEffect(() => {
-    setForm(draftInput);
+    if (lastHydratedInputRef.current !== draftInput) {
+      lastHydratedInputRef.current = draftInput;
+      setForm(draftInput);
+    }
   }, [draftInput]);
 
   useEffect(() => {
@@ -167,7 +171,7 @@ export default function ConfigurePage() {
     setErrors({});
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const validation = validateEventInput(form);
     if (!validation.valid) {
@@ -176,11 +180,11 @@ export default function ConfigurePage() {
     }
 
     setErrors({});
+    lastHydratedInputRef.current = validation.data;
     setDraftInput(validation.data);
-    // Navigate immediately to Command Centre as execution starts so user sees live progress
-    const promise = startPlanning(validation.data, forceDeterministic);
+    // Launch streaming orchestration in PlanProvider before navigating to Command Centre
+    void startPlanning(validation.data, forceDeterministic);
     router.push("/command-centre");
-    await promise;
   };
 
   return (

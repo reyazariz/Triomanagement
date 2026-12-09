@@ -2,13 +2,41 @@
 
 import React, { useEffect, useRef, useState } from "react";
 
-function supportsFineHover(): boolean {
+function checkFineHoverAndMotion(): { fineHover: boolean; reducedMotion: boolean } {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return false;
+    return { fineHover: false, reducedMotion: false };
   }
-  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  return finePointer && !reducedMotion;
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  return { fineHover: finePointer && !reducedMotion, reducedMotion };
+}
+
+// Shared singleton IntersectionObserver so all RevealSection nodes reuse one observer
+const revealCallbacks = new WeakMap<Element, () => void>();
+let sharedRevealObserver: IntersectionObserver | null = null;
+
+function getSharedRevealObserver(): IntersectionObserver | null {
+  if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") {
+    return null;
+  }
+  if (!sharedRevealObserver) {
+    sharedRevealObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const cb = revealCallbacks.get(entry.target);
+            if (cb) {
+              revealCallbacks.delete(entry.target);
+              sharedRevealObserver?.unobserve(entry.target);
+              cb();
+            }
+          }
+        }
+      },
+      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
+    );
+  }
+  return sharedRevealObserver;
 }
 
 interface SpotlightSurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -20,7 +48,7 @@ interface SpotlightSurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
 /**
  * Interactive card/panel surface that tracks cursor coordinates to illuminate
  * a soft warm radial spotlight and (optionally) applies ultra-restrained 3D tilt
- * strictly on fine-pointer desktop devices.
+ * strictly via DOM style mutations inside requestAnimationFrame (zero React re-renders).
  */
 export function SpotlightSurface({
   tilt = false,
@@ -32,16 +60,17 @@ export function SpotlightSurface({
 }: SpotlightSurfaceProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
-  const [tiltTransform, setTiltTransform] = useState<string>("");
+  const canHoverRef = useRef<boolean>(false);
 
   useEffect(() => {
+    canHoverRef.current = checkFineHoverAndMotion().fineHover;
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!supportsFineHover() || !ref.current) return;
+    if (!canHoverRef.current || !ref.current) return;
     const clientX = e.clientX;
     const clientY = e.clientY;
 
@@ -60,9 +89,7 @@ export function SpotlightSurface({
         const ny = (relY / rect.height - 0.5) * 2;
         const rotY = (nx * maxTiltDeg).toFixed(2);
         const rotX = (-ny * maxTiltDeg).toFixed(2);
-        setTiltTransform(
-          `perspective(1000px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateY(-3px)`
-        );
+        el.style.transform = `perspective(1000px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateY(-3px)`;
       }
     });
   };
@@ -72,7 +99,9 @@ export function SpotlightSurface({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (tilt) setTiltTransform("");
+    if (tilt && ref.current) {
+      ref.current.style.transform = "";
+    }
   };
 
   return (
@@ -81,10 +110,7 @@ export function SpotlightSurface({
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       className={`interactive-card ${className}`}
-      style={{
-        ...style,
-        ...(tilt && tiltTransform ? { transform: tiltTransform } : {}),
-      }}
+      style={style}
       {...rest}
     >
       {children}
@@ -99,7 +125,7 @@ interface RevealSectionProps {
 }
 
 /**
- * Viewport entrance reveal using IntersectionObserver (triggerOnce).
+ * Viewport entrance reveal backed by a single shared IntersectionObserver.
  * Immediately visible under prefers-reduced-motion or when observer is unavailable.
  */
 export function RevealSection({
@@ -111,33 +137,22 @@ export function RevealSection({
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const reduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || typeof IntersectionObserver === "undefined") {
+    const { reducedMotion } = checkFineHoverAndMotion();
+    const observer = getSharedRevealObserver();
+    const node = ref.current;
+
+    if (reducedMotion || !observer || !node) {
       setVisible(true);
       return;
     }
 
-    const node = ref.current;
-    if (!node) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setVisible(true);
-            observer.disconnect();
-            break;
-          }
-        }
-      },
-      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
-    );
-
+    revealCallbacks.set(node, () => setVisible(true));
     observer.observe(node);
-    return () => observer.disconnect();
+
+    return () => {
+      revealCallbacks.delete(node);
+      observer.unobserve(node);
+    };
   }, []);
 
   return (
@@ -159,8 +174,8 @@ interface AnimatedNumberProps {
 }
 
 /**
- * Smooth cubic-out animated counter for numerical metrics.
- * Snaps immediately under prefers-reduced-motion.
+ * Smooth cubic-out animated counter updating textContent directly via ref
+ * so count-up frames trigger zero React re-renders.
  */
 export function AnimatedNumber({
   value,
@@ -168,28 +183,28 @@ export function AnimatedNumber({
   durationMs = 520,
   className = "",
 }: AnimatedNumberProps) {
-  const [displayValue, setDisplayValue] = useState<number>(value);
+  const spanRef = useRef<HTMLSpanElement | null>(null);
   const previousRef = useRef<number>(value);
+  const formatterRef = useRef(formatter);
+  formatterRef.current = formatter;
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      setDisplayValue(value);
-      return;
-    }
+    const el = spanRef.current;
+    if (!el) return;
 
-    const reduced =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reduced) {
+    const { reducedMotion } = checkFineHoverAndMotion();
+    if (reducedMotion) {
       previousRef.current = value;
-      setDisplayValue(value);
+      el.textContent = formatterRef.current(value);
       return;
     }
 
     const startVal = previousRef.current;
     const delta = value - startVal;
-    if (delta === 0) return;
+    if (delta === 0) {
+      el.textContent = formatterRef.current(value);
+      return;
+    }
 
     let rafId = 0;
     const startTime = performance.now();
@@ -198,37 +213,55 @@ export function AnimatedNumber({
       const t = Math.min(1, (now - startTime) / durationMs);
       const eased = 1 - Math.pow(1 - t, 3);
       const current = startVal + delta * eased;
-      setDisplayValue(current);
+      if (spanRef.current) {
+        spanRef.current.textContent = formatterRef.current(current);
+      }
       if (t < 1) {
         rafId = requestAnimationFrame(step);
       } else {
         previousRef.current = value;
-        setDisplayValue(value);
+        if (spanRef.current) {
+          spanRef.current.textContent = formatterRef.current(value);
+        }
       }
     };
 
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      previousRef.current = value;
+    };
   }, [value, durationMs]);
 
-  return <span className={className}>{formatter(displayValue)}</span>;
+  return (
+    <span ref={spanRef} className={className}>
+      {formatter(value)}
+    </span>
+  );
 }
 
 /**
  * Subtle decorative background orbital geometry that gently reacts to cursor
- * movement on fine-pointer desktops (disabled on touch and reduced-motion).
+ * movement on fine-pointer desktops without triggering layout reads on pointermove.
  */
 export function AmbientTriadOrbits() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const viewportRef = useRef<{ w: number; h: number }>({ w: 1280, h: 800 });
 
   useEffect(() => {
-    if (!supportsFineHover()) return;
+    if (!checkFineHoverAndMotion().fineHover) return;
+
+    const updateViewport = () => {
+      viewportRef.current.w = Math.max(1, window.innerWidth);
+      viewportRef.current.h = Math.max(1, window.innerHeight);
+    };
+    updateViewport();
 
     const handleMove = (e: PointerEvent) => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      const nx = e.clientX / window.innerWidth - 0.5;
-      const ny = e.clientY / window.innerHeight - 0.5;
+      const nx = e.clientX / viewportRef.current.w - 0.5;
+      const ny = e.clientY / viewportRef.current.h - 0.5;
       rafRef.current = requestAnimationFrame(() => {
         if (!containerRef.current) return;
         const tx = (nx * 14).toFixed(2);
@@ -237,8 +270,10 @@ export function AmbientTriadOrbits() {
       });
     };
 
+    window.addEventListener("resize", updateViewport, { passive: true });
     window.addEventListener("pointermove", handleMove, { passive: true });
     return () => {
+      window.removeEventListener("resize", updateViewport);
       window.removeEventListener("pointermove", handleMove);
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };

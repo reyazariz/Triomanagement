@@ -10,20 +10,27 @@ interface HoldToDeleteButtonProps {
 }
 
 /**
- * Deliberate press-and-hold destructive control with visual progress ring,
- * premature release cancellation, and an accessible keyboard confirm toggle.
+ * Deliberate press-and-hold destructive control updating progress width and
+ * percentage text directly via DOM refs inside requestAnimationFrame (zero
+ * React re-renders during the hold), plus an accessible keyboard confirm toggle.
  */
 export function HoldToDeleteButton({
   itemLabel,
   onDelete,
   holdDurationMs = 1100,
 }: HoldToDeleteButtonProps) {
-  const [progress, setProgress] = useState(0);
   const [holding, setHolding] = useState(false);
   const [keyboardConfirmOpen, setKeyboardConfirmOpen] = useState(false);
 
   const rafRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
+  const barRef = useRef<HTMLSpanElement | null>(null);
+  const labelRef = useRef<HTMLSpanElement | null>(null);
+
+  const resetProgressVisuals = useCallback(() => {
+    if (barRef.current) barRef.current.style.width = "0%";
+    if (labelRef.current) labelRef.current.textContent = "Hold to delete";
+  }, []);
 
   const cancelHold = useCallback(() => {
     if (rafRef.current !== null) {
@@ -31,11 +38,11 @@ export function HoldToDeleteButton({
       rafRef.current = null;
     }
     setHolding(false);
-    setProgress(0);
-  }, []);
+    resetProgressVisuals();
+  }, [resetProgressVisuals]);
 
   const startHold = useCallback(() => {
-    if (holding) return;
+    if (rafRef.current !== null) return;
     setHolding(true);
     setKeyboardConfirmOpen(false);
     startTimeRef.current = performance.now();
@@ -43,7 +50,9 @@ export function HoldToDeleteButton({
     const tick = (now: number) => {
       const elapsed = now - startTimeRef.current;
       const pct = Math.min(100, (elapsed / holdDurationMs) * 100);
-      setProgress(pct);
+      if (barRef.current) barRef.current.style.width = `${pct.toFixed(1)}%`;
+      if (labelRef.current) labelRef.current.textContent = `Hold… ${Math.round(pct)}%`;
+
       if (pct >= 100) {
         cancelHold();
         onDelete();
@@ -53,7 +62,7 @@ export function HoldToDeleteButton({
     };
 
     rafRef.current = requestAnimationFrame(tick);
-  }, [cancelHold, holdDurationMs, holding, onDelete]);
+  }, [cancelHold, holdDurationMs, onDelete]);
 
   useEffect(() => {
     return () => {
@@ -83,9 +92,10 @@ export function HoldToDeleteButton({
         }`}
       >
         <span
+          ref={barRef}
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 left-0 bg-[var(--accent-red-soft)] transition-none"
-          style={{ width: `${progress}%` }}
+          style={{ width: "0%" }}
         />
         <Trash2
           className={`relative z-10 h-3.5 w-3.5 transition-transform duration-200 ${
@@ -93,8 +103,8 @@ export function HoldToDeleteButton({
           }`}
           aria-hidden="true"
         />
-        <span className="relative z-10">
-          {holding ? `Hold… ${Math.round(progress)}%` : "Hold to delete"}
+        <span ref={labelRef} className="relative z-10">
+          Hold to delete
         </span>
       </button>
 

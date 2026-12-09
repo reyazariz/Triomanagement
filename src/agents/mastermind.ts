@@ -46,14 +46,17 @@ function runMastermindDeterministic(
   // Enforce topological dueOffsetDays monotonicity: prerequisite must be due >= dependent offset
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   for (let pass = 0; pass < tasks.length; pass += 1) {
+    let changed = false;
     for (const task of tasks) {
       for (const depId of task.dependencies) {
         const prereq = taskById.get(depId);
         if (prereq && prereq.dueOffsetDays < task.dueOffsetDays) {
           prereq.dueOffsetDays = Math.min(safeWindow, task.dueOffsetDays);
+          changed = true;
         }
       }
     }
+    if (!changed) break;
   }
 
   const taskDependencies = tasks

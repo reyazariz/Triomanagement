@@ -186,14 +186,17 @@ function runWorkhorseDeterministic(
 
   const byTaskId = new Map(rawChecklist.map((c) => [c.taskId, c]));
   for (let pass = 0; pass < rawChecklist.length; pass += 1) {
+    let changed = false;
     for (const item of rawChecklist) {
       for (const depId of item.dependencies) {
         const prereq = byTaskId.get(depId);
         if (prereq && prereq.dueDate > item.dueDate) {
           item.dueDate = prereq.dueDate;
+          changed = true;
         }
       }
     }
+    if (!changed) break;
   }
 
   const taskPriorities = mastermind.tasks.map((task) => ({

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { memo, useCallback, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -15,7 +15,8 @@ import {
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
-import { AgentKey, usePlanData, usePlanExecution } from "@/lib/planContext";
+import { AgentKey, AgentLiveState, usePlanData, usePlanExecution } from "@/lib/planContext";
+import { VerifiedEventPlan } from "@/lib/schemas";
 import {
   AmbientTriadOrbits,
   AnimatedNumber,
@@ -52,6 +53,151 @@ const AGENT_META: Record<
   },
 };
 
+const AGENT_KEYS: AgentKey[] = ["mastermind", "workhorse", "devils-advocate"];
+
+interface AgentStatusCardProps {
+  agentKey: AgentKey;
+  index: number;
+  live: AgentLiveState;
+  isOpen: boolean;
+  plan: VerifiedEventPlan | null;
+  onToggle: (key: AgentKey) => void;
+}
+
+const AgentStatusCard = memo(function AgentStatusCard({
+  agentKey,
+  index,
+  live,
+  isOpen,
+  plan,
+  onToggle,
+}: AgentStatusCardProps) {
+  const meta = AGENT_META[agentKey];
+  const Icon = meta.icon;
+
+  const statusStyles =
+    live.status === "approved" || live.status === "completed"
+      ? "border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
+      : live.status === "rejected"
+      ? "border-[var(--accent-red)]/40 bg-[var(--accent-red-soft)] text-[var(--accent-red)]"
+      : live.status === "working"
+      ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]"
+      : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]";
+
+  return (
+    <RevealSection staggerIndex={index} className="h-full">
+      <SpotlightSurface
+        tilt
+        className="solid-panel group flex h-full flex-col justify-between rounded-2xl p-5"
+      >
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <span
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent-champagne)] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-105 ${
+                  live.status === "working"
+                    ? "shadow-[0_0_16px_var(--accent-champagne-glow)] animate-pulse"
+                    : ""
+                }`}
+              >
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div>
+                <p className="font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
+                  {meta.code}
+                </p>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  {meta.name}
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)]">{meta.role}</p>
+              </div>
+            </div>
+
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusStyles}`}
+            >
+              {live.status}
+            </span>
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
+            {live.currentTask}
+          </p>
+
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
+            <div
+              className={`h-full transition-all duration-300 ${
+                live.status === "rejected"
+                  ? "bg-[var(--accent-red)]"
+                  : live.status === "approved" || live.status === "completed"
+                  ? "bg-[var(--accent-sage)]"
+                  : "bg-[var(--accent-champagne)]"
+              }`}
+              style={{ width: `${live.progress}%` }}
+            />
+          </div>
+        </div>
+
+        {plan && (
+          <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              onClick={() => onToggle(agentKey)}
+              className="flex w-full items-center justify-between rounded-lg py-0.5 text-xs font-medium text-[var(--accent-champagne)]"
+            >
+              <span>Inspect Agent Output</span>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform duration-200 ${
+                  isOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+            {isOpen && (
+              <div className="mt-3 space-y-1.5 text-xs text-[var(--text-secondary)] animate-fade-up">
+                {agentKey === "mastermind" && (
+                  <>
+                    <p className="text-[var(--text-primary)]">
+                      {plan.mastermind.planningSummary}
+                    </p>
+                    <p className="font-mono text-[11px]">
+                      Tasks: {plan.mastermind.tasks.length} · Phases:{" "}
+                      {plan.mastermind.timeline.length}
+                    </p>
+                  </>
+                )}
+                {agentKey === "workhorse" && (
+                  <>
+                    <p className="text-[var(--text-primary)]">
+                      Scheduled {plan.workhorse.schedule.length} chronological blocks across{" "}
+                      {plan.workhorse.budgetBreakdown.length} budget categories.
+                    </p>
+                    <p className="font-mono text-[11px]">
+                      Checklist: {plan.workhorse.checklist.length} items · Resources:{" "}
+                      {plan.workhorse.resourceRequirements.length}
+                    </p>
+                  </>
+                )}
+                {agentKey === "devils-advocate" && (
+                  <>
+                    <p className="text-[var(--text-primary)]">
+                      {plan.audit.verificationReport.summary}
+                    </p>
+                    <p className="font-mono text-[11px]">
+                      Verdict: {plan.audit.verdict} · Risk Score:{" "}
+                      {plan.audit.overallRiskScore}/100
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </SpotlightSurface>
+    </RevealSection>
+  );
+});
+
 export default function CommandCentrePage() {
   const { plan } = usePlanData();
   const {
@@ -65,6 +211,9 @@ export default function CommandCentrePage() {
   } = usePlanExecution();
 
   const [expandedAgent, setExpandedAgent] = useState<AgentKey | null>("devils-advocate");
+  const handleToggleAgent = useCallback((key: AgentKey) => {
+    setExpandedAgent((prev) => (prev === key ? null : key));
+  }, []);
 
   const hasExecutionData = isExecuting || liveLogs.length > 0 || plan !== null;
 
@@ -239,134 +388,17 @@ export default function CommandCentrePage() {
 
       {/* Three Agent Status Cards */}
       <section aria-label="Agent Trio Live Status" className="grid gap-4 lg:grid-cols-3">
-        {(Object.keys(AGENT_META) as AgentKey[]).map((key, idx) => {
-          const meta = AGENT_META[key];
-          const Icon = meta.icon;
-          const live = agentStates[key];
-          const isOpen = expandedAgent === key;
-
-          const statusStyles =
-            live.status === "approved" || live.status === "completed"
-              ? "border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
-              : live.status === "rejected"
-              ? "border-[var(--accent-red)]/40 bg-[var(--accent-red-soft)] text-[var(--accent-red)]"
-              : live.status === "working"
-              ? "border-[var(--border-strong)] bg-[var(--accent-champagne-soft)] text-[var(--accent-champagne)]"
-              : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)]";
-
-          return (
-            <RevealSection key={key} staggerIndex={idx} className="h-full">
-              <SpotlightSurface
-                tilt
-                className="solid-panel group flex h-full flex-col justify-between rounded-2xl p-5"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--accent-champagne)] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-105 ${
-                          live.status === "working"
-                            ? "shadow-[0_0_16px_var(--accent-champagne-glow)] animate-pulse"
-                            : ""
-                        }`}
-                      >
-                        <Icon className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                      <div>
-                        <p className="font-mono text-[10px] tracking-wider text-[var(--text-muted)]">
-                          {meta.code}
-                        </p>
-                        <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                          {meta.name}
-                        </h2>
-                        <p className="text-xs text-[var(--text-secondary)]">{meta.role}</p>
-                      </div>
-                    </div>
-
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${statusStyles}`}
-                    >
-                      {live.status}
-                    </span>
-                  </div>
-
-                  <p className="mt-4 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {live.currentTask}
-                  </p>
-
-                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface)]">
-                    <div
-                      className={`h-full transition-all duration-300 ${
-                        live.status === "rejected"
-                          ? "bg-[var(--accent-red)]"
-                          : live.status === "approved" || live.status === "completed"
-                          ? "bg-[var(--accent-sage)]"
-                          : "bg-[var(--accent-champagne)]"
-                      }`}
-                      style={{ width: `${live.progress}%` }}
-                    />
-                  </div>
-                </div>
-
-                {plan && (
-                  <div className="mt-4 border-t border-[var(--border-subtle)] pt-3">
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      onClick={() => setExpandedAgent(isOpen ? null : key)}
-                      className="flex w-full items-center justify-between rounded-lg py-0.5 text-xs font-medium text-[var(--accent-champagne)]"
-                    >
-                      <span>Inspect Agent Output</span>
-                      <ChevronDown
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          isOpen ? "rotate-180" : ""
-                        }`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <div className="mt-3 space-y-1.5 text-xs text-[var(--text-secondary)] animate-fade-up">
-                        {key === "mastermind" && (
-                          <>
-                            <p className="text-[var(--text-primary)]">
-                              {plan.mastermind.planningSummary}
-                            </p>
-                            <p className="font-mono text-[11px]">
-                              Tasks: {plan.mastermind.tasks.length} · Phases:{" "}
-                              {plan.mastermind.timeline.length}
-                            </p>
-                          </>
-                        )}
-                        {key === "workhorse" && (
-                          <>
-                            <p className="text-[var(--text-primary)]">
-                              Scheduled {plan.workhorse.schedule.length} chronological blocks across{" "}
-                              {plan.workhorse.budgetBreakdown.length} budget categories.
-                            </p>
-                            <p className="font-mono text-[11px]">
-                              Checklist: {plan.workhorse.checklist.length} items · Resources:{" "}
-                              {plan.workhorse.resourceRequirements.length}
-                            </p>
-                          </>
-                        )}
-                        {key === "devils-advocate" && (
-                          <>
-                            <p className="text-[var(--text-primary)]">
-                              {plan.audit.verificationReport.summary}
-                            </p>
-                            <p className="font-mono text-[11px]">
-                              Verdict: {plan.audit.verdict} · Risk Score:{" "}
-                              {plan.audit.overallRiskScore}/100
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </SpotlightSurface>
-            </RevealSection>
-          );
-        })}
+        {AGENT_KEYS.map((key, idx) => (
+          <AgentStatusCard
+            key={key}
+            agentKey={key}
+            index={idx}
+            live={agentStates[key]}
+            isOpen={expandedAgent === key}
+            plan={plan}
+            onToggle={handleToggleAgent}
+          />
+        ))}
       </section>
 
       {/* Collaboration & Revision Cycle Timeline + Live Activity Log */}
