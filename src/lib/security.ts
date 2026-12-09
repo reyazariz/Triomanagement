@@ -20,7 +20,7 @@ export function validatePlanRequestShape(
     return { ok: false, error: "Request body must be a JSON object." };
   }
 
-  const record = rawBody as Record<string, unknown>;
+  const record: Record<string, unknown> = Object.fromEntries(Object.entries(rawBody));
   const unknownKeys = Object.keys(record).filter((k) => !ALLOWED_PLAN_KEYS.has(k));
   if (unknownKeys.length > 0) {
     return {

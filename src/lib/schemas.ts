@@ -399,30 +399,36 @@ export const VerifiedEventPlanSchema = z.object({
   activityLog: z.array(AgentActivityEntrySchema),
 });
 
-export type StreamEvent =
-  | {
-      type: "agent_update";
-      entry: AgentActivityEntry;
-      progressPercent: number;
-      currentTask: string;
-      agentStates: Record<
-        "mastermind" | "workhorse" | "devils-advocate",
-        {
-          status: "idle" | "working" | "completed" | "rejected" | "approved";
-          currentTask: string;
-          progress: number;
-        }
-      >;
-    }
-  | {
-      type: "cycle_complete";
-      cycle: RevisionCycleRecord;
-    }
-  | {
-      type: "plan_complete";
-      plan: VerifiedEventPlan;
-    }
-  | {
-      type: "error";
-      message: string;
-    };
+export const AgentLiveStateSchema = z.object({
+  status: z.enum(["idle", "working", "completed", "rejected", "approved"]),
+  currentTask: z.string(),
+  progress: z.number().min(0).max(100),
+});
+
+export const StreamEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("agent_update"),
+    entry: AgentActivityEntrySchema,
+    progressPercent: z.number().min(0).max(100),
+    currentTask: z.string(),
+    agentStates: z.object({
+      mastermind: AgentLiveStateSchema,
+      workhorse: AgentLiveStateSchema,
+      "devils-advocate": AgentLiveStateSchema,
+    }),
+  }),
+  z.object({
+    type: z.literal("cycle_complete"),
+    cycle: RevisionCycleRecordSchema,
+  }),
+  z.object({
+    type: z.literal("plan_complete"),
+    plan: VerifiedEventPlanSchema,
+  }),
+  z.object({
+    type: z.literal("error"),
+    message: z.string(),
+  }),
+]);
+
+export type StreamEvent = z.infer<typeof StreamEventSchema>;

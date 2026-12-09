@@ -280,8 +280,15 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
 
         if (!response.ok || !response.body) {
-          const errJson = (await response.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errJson.error || `Request failed with status ${response.status}.`);
+          const rawErr: unknown = await response.json().catch(() => null);
+          const apiErrMsg =
+            rawErr &&
+            typeof rawErr === "object" &&
+            "error" in rawErr &&
+            typeof rawErr.error === "string"
+              ? rawErr.error
+              : undefined;
+          throw new Error(apiErrMsg || `Request failed with status ${response.status}.`);
         }
 
         const completedPlan = await readNdjsonPlanStream(response.body, {
@@ -316,7 +323,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         });
         return completedPlan;
       } catch (err) {
-        if ((err as Error)?.name === "AbortError") {
+        if (err instanceof Error && err.name === "AbortError") {
           setCurrentStepLabel("Planning request cancelled");
           setAgentStates(INITIAL_AGENT_STATES);
           return null;

@@ -152,4 +152,28 @@ describe("Gemini Cancellation & NDJSON Streaming Reliability", () => {
     expect(parsedPlan.id).toBe(plan.id);
     expect(parsedPlan.verificationStatus).toBe("verified");
   });
+
+  it("rejects structurally invalid StreamEvent frames via Zod runtime validation", async () => {
+    const invalidAgentUpdate = makeStream([
+      JSON.stringify({
+        type: "agent_update",
+        progressPercent: "not-a-number",
+      }) + "\n",
+    ]);
+
+    await expect(
+      readNdjsonPlanStream(invalidAgentUpdate, { onEvent: () => {} })
+    ).rejects.toThrow("unrecognized or invalid event payload");
+
+    const invalidPlanComplete = makeStream([
+      JSON.stringify({
+        type: "plan_complete",
+        plan: { id: "BAD-PLAN" },
+      }) + "\n",
+    ]);
+
+    await expect(
+      readNdjsonPlanStream(invalidPlanComplete, { onEvent: () => {} })
+    ).rejects.toThrow("unrecognized or invalid event payload");
+  });
 });

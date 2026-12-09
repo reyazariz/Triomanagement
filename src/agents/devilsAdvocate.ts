@@ -13,6 +13,11 @@ import { timeToMinutes } from "@/lib/validation";
 import { EVENT_BLUEPRINTS } from "./eventTemplates";
 import { AgentExecutionResult, executeAgentWithFallback } from "./agentRunner";
 import {
+  buildDeterministicFailureRecords,
+  indexDeterministicChecks,
+  overrideApprovedAuditWithDeterministicFailures,
+} from "./auditOverride";
+import {
   buildDevilsAdvocateUserPrompt,
   DEVILS_ADVOCATE_SYSTEM_PROMPT,
 } from "./prompts";
@@ -38,31 +43,13 @@ function runDevilsAdvocateDeterministic(
 
   // 1. Convert any deterministic validation failure into a hard rejection issue
   if (!deterministicChecks.passed) {
-    deterministicChecks.errors.forEach((err, idx) => {
-      const id = `DET-${cycleNumber}-${idx + 1}`;
-      const isDependency = err.toLowerCase().includes("depend");
-      const isBudget = err.toLowerCase().includes("budget");
-      const affectedAgent = isDependency ? "mastermind" : "workhorse";
-      issues.push({
-        id,
-        severity: "critical",
-        category: isBudget
-          ? "budget"
-          : isDependency
-          ? "dependency"
-          : err.toLowerCase().includes("schedule") || err.toLowerCase().includes("conflict")
-          ? "schedule"
-          : "logistics",
-        description: err,
-        affectedAgent,
-        recommendation: `Resolve invariant failure: ${err}`,
-      });
-      correctionRequests.push({
-        targetAgent: affectedAgent,
-        issueId: id,
-        instruction: `Fix mandatory invariant violation: ${err}`,
-      });
-    });
+    const deterministicFailures = buildDeterministicFailureRecords(
+      deterministicChecks.errors,
+      cycleNumber,
+      "DET"
+    );
+    issues.push(...deterministicFailures.issues);
+    correctionRequests.push(...deterministicFailures.correctionRequests);
   }
 
   // 2. Check for contingency reserve presence (must exist for events >= 20 guests)
@@ -171,9 +158,7 @@ function runDevilsAdvocateDeterministic(
     )
   );
 
-  const checkPassed = new Map(
-    deterministicChecks.checks.map((c) => [c.id, c.passed])
-  );
+  const checkPassed = indexDeterministicChecks(deterministicChecks);
 
   return DevilsAdvocateOutputSchema.parse({
     verdict,
@@ -237,29 +222,12 @@ export async function runDevilsAdvocateAgent(options: {
     temperature: 0.2,
     forceDeterministic,
     signal,
-    onGeminiSuccess: (output) => {
-      if (!deterministicChecks.passed && output.verdict === "APPROVED") {
-        const deterministicAudit = runDevilsAdvocateDeterministic(
-          input,
-          daysUntilEvent,
-          mastermind,
-          workhorse,
-          deterministicChecks,
-          cycleNumber
-        );
-        return {
-          ...output,
-          verdict: "REJECTED" as const,
-          issues: [...deterministicAudit.issues, ...output.issues],
-          correctionRequests: [
-            ...deterministicAudit.correctionRequests,
-            ...output.correctionRequests,
-          ],
-          verificationReport: deterministicAudit.verificationReport,
-        };
-      }
-      return output;
-    },
+    onGeminiSuccess: (output) =>
+      overrideApprovedAuditWithDeterministicFailures(
+        output,
+        deterministicChecks,
+        cycleNumber
+      ),
     runFallback: () =>
       runDevilsAdvocateDeterministic(
         input,

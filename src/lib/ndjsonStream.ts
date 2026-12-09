@@ -1,8 +1,9 @@
-import { StreamEvent, VerifiedEventPlan } from "./schemas";
+import { StreamEvent, StreamEventSchema, VerifiedEventPlan } from "./schemas";
 
 /**
- * Safely parses an NDJSON stream of TRIAD StreamEvents.
+ * Safely parses and Zod-validates an NDJSON stream of TRIAD StreamEvents.
  * Guarantees:
+ * - Runtime validation of every event frame and final VerifiedEventPlan via StreamEventSchema
  * - Flushes trailing final lines even without a trailing newline
  * - Rejects malformed NDJSON frames with clear context
  * - Throws immediately on server `error` events
@@ -25,16 +26,19 @@ export async function readNdjsonPlanStream(
     const trimmed = rawLine.trim();
     if (!trimmed) return;
 
-    let event: StreamEvent;
+    let parsedJson: unknown;
     try {
-      event = JSON.parse(trimmed) as StreamEvent;
+      parsedJson = JSON.parse(trimmed);
     } catch {
       throw new Error("Received malformed event frame from planning stream.");
     }
 
-    if (!event || typeof event !== "object" || !("type" in event)) {
-      throw new Error("Received unrecognized event payload from planning stream.");
+    const validated = StreamEventSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      throw new Error("Received unrecognized or invalid event payload from planning stream.");
     }
+
+    const event = validated.data;
 
     if (event.type === "error") {
       throw new Error(event.message || "Planning stream reported an error.");

@@ -9,11 +9,72 @@ import {
   WorkhorseOutput,
 } from "@/lib/schemas";
 import { runDeterministicValidation, validateEventInput } from "@/lib/validation";
+import { overrideApprovedAuditWithDeterministicFailures } from "./auditOverride";
 import { runDevilsAdvocateAgent } from "./devilsAdvocate";
 import { runMastermindAgent } from "./mastermind";
 import { runWorkhorseAgent } from "./workhorse";
 
 export const MAX_REVISION_CYCLES = 3;
+
+function partitionCorrections(corrections: CorrectionRequest[]): {
+  mastermindCorrections: CorrectionRequest[];
+  workhorseCorrections: CorrectionRequest[];
+} {
+  const mastermindCorrections: CorrectionRequest[] = [];
+  const workhorseCorrections: CorrectionRequest[] = [];
+  for (const correction of corrections) {
+    if (correction.targetAgent === "mastermind") {
+      mastermindCorrections.push(correction);
+    } else {
+      workhorseCorrections.push(correction);
+    }
+  }
+  return { mastermindCorrections, workhorseCorrections };
+}
+
+function assembleFinalPlan(params: {
+  input: EventInput;
+  cycles: RevisionCycleRecord[];
+  activityLog: AgentActivityEntry[];
+  usedSources: Set<"gemini" | "deterministic-fallback">;
+  fallbackReasons: Set<string>;
+}): VerifiedEventPlan {
+  const { input, cycles, activityLog, usedSources, fallbackReasons } = params;
+  const finalCycle = cycles[cycles.length - 1];
+  const allApproved =
+    finalCycle.audit.verdict === "APPROVED" && finalCycle.deterministicChecks.passed;
+
+  const verificationStatus: VerifiedEventPlan["verificationStatus"] = allApproved
+    ? "verified"
+    : finalCycle.deterministicChecks.passed
+    ? "conditional-warning"
+    : "unverified";
+
+  const executionMode: VerifiedEventPlan["executionMode"] =
+    usedSources.size === 1 && usedSources.has("gemini")
+      ? "gemini"
+      : usedSources.has("gemini")
+      ? "hybrid"
+      : "deterministic-fallback";
+
+  return {
+    id: `TRIAD-${Date.now().toString(36).toUpperCase()}`,
+    input,
+    generatedAt: new Date().toISOString(),
+    executionMode,
+    fallbackReason:
+      fallbackReasons.size > 0 ? Array.from(fallbackReasons).join(" | ") : undefined,
+    verificationStatus,
+    cyclesRun: cycles.length,
+    maxCycles: MAX_REVISION_CYCLES,
+    mastermind: finalCycle.mastermind,
+    workhorse: finalCycle.workhorse,
+    audit: finalCycle.audit,
+    deterministicChecks: finalCycle.deterministicChecks,
+    cycles,
+    activityLog,
+  };
+}
 
 export interface AgentRunners {
   mastermind: typeof runMastermindAgent;
@@ -119,12 +180,8 @@ export async function orchestrateEventPlan(
       throw abortErr;
     }
 
-    const mastermindCorrections = pendingCorrections.filter(
-      (c) => c.targetAgent === "mastermind"
-    );
-    const workhorseCorrections = pendingCorrections.filter(
-      (c) => c.targetAgent === "workhorse"
-    );
+    const { mastermindCorrections, workhorseCorrections } =
+      partitionCorrections(pendingCorrections);
 
     const shouldRunMastermind = cycle === 1 || mastermindCorrections.length > 0 || !latestMastermind;
 
@@ -297,54 +354,11 @@ export async function orchestrateEventPlan(
       fallbackReasons.add(`Devil's Advocate (Cycle ${cycle}): ${daRes.fallbackReason}`);
     }
 
-    let audit = daRes.output;
-    // Hard invariant 8: An unverified plan must never be labelled approved
-    if (!deterministicChecks.passed && audit.verdict === "APPROVED") {
-      const deterministicIssues = deterministicChecks.errors.map((err, idx) => ({
-        id: `GATE-${cycle}-${idx + 1}`,
-        severity: "critical" as const,
-        category: err.toLowerCase().includes("budget")
-          ? ("budget" as const)
-          : err.toLowerCase().includes("depend")
-          ? ("dependency" as const)
-          : ("schedule" as const),
-        description: err,
-        affectedAgent: err.toLowerCase().includes("depend")
-          ? ("mastermind" as const)
-          : ("workhorse" as const),
-        recommendation: `Resolve deterministic validation failure: ${err}`,
-      }));
-
-      const deterministicCorrections = deterministicIssues.map((iss) => ({
-        targetAgent: iss.affectedAgent,
-        issueId: iss.id,
-        instruction: iss.recommendation,
-      }));
-
-      audit = {
-        ...audit,
-        verdict: "REJECTED",
-        overallRiskScore: Math.max(audit.overallRiskScore, 70),
-        issues: [...deterministicIssues, ...audit.issues],
-        correctionRequests: [
-          ...deterministicCorrections,
-          ...audit.correctionRequests,
-        ],
-        verificationReport: {
-          ...audit.verificationReport,
-          budgetCompliant:
-            (deterministicChecks.checks.find((c) => c.id === "budget-limit")?.passed ?? false) &&
-            (deterministicChecks.checks.find((c) => c.id === "estimated-budget-limit")?.passed ?? false),
-          scheduleConflictFree:
-            deterministicChecks.checks.find((c) => c.id === "schedule-conflicts")?.passed ?? false,
-          dependenciesValid:
-            deterministicChecks.checks.find((c) => c.id === "task-dependencies")?.passed ?? false,
-          checklistComplete:
-            deterministicChecks.checks.find((c) => c.id === "checklist-quality")?.passed ?? false,
-          summary: `Cycle ${cycle} OVERRIDDEN to REJECTED by deterministic validation gate (${deterministicChecks.errors.length} violation(s)).`,
-        },
-      };
-    }
+    const audit = overrideApprovedAuditWithDeterministicFailures(
+      daRes.output,
+      deterministicChecks,
+      cycle
+    );
 
     const cycleRecord: RevisionCycleRecord = {
       cycleNumber: cycle,
@@ -419,40 +433,13 @@ export async function orchestrateEventPlan(
     }
   }
 
-  const finalCycle = cycles[cycles.length - 1];
-  const allApproved =
-    finalCycle.audit.verdict === "APPROVED" && finalCycle.deterministicChecks.passed;
-
-  const verificationStatus: VerifiedEventPlan["verificationStatus"] = allApproved
-    ? "verified"
-    : finalCycle.deterministicChecks.passed
-    ? "conditional-warning"
-    : "unverified";
-
-  const executionMode: VerifiedEventPlan["executionMode"] =
-    usedSources.size === 1 && usedSources.has("gemini")
-      ? "gemini"
-      : usedSources.has("gemini")
-      ? "hybrid"
-      : "deterministic-fallback";
-
-  const plan: VerifiedEventPlan = {
-    id: `TRIAD-${Date.now().toString(36).toUpperCase()}`,
+  const plan = assembleFinalPlan({
     input,
-    generatedAt: new Date().toISOString(),
-    executionMode,
-    fallbackReason:
-      fallbackReasons.size > 0 ? Array.from(fallbackReasons).join(" | ") : undefined,
-    verificationStatus,
-    cyclesRun: cycles.length,
-    maxCycles: MAX_REVISION_CYCLES,
-    mastermind: finalCycle.mastermind,
-    workhorse: finalCycle.workhorse,
-    audit: finalCycle.audit,
-    deterministicChecks: finalCycle.deterministicChecks,
     cycles,
     activityLog,
-  };
+    usedSources,
+    fallbackReasons,
+  });
 
   options.onEvent?.({ type: "plan_complete", plan });
   return plan;
